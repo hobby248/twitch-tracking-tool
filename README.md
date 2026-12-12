@@ -6,7 +6,7 @@ Windows 多台直播追蹤工具，支援自由排版、觀看時間統計、開
 
 [下載最新版](https://github.com/hobby248/twitch-tracking-tool/releases/latest)
 
-目前版本：v1.3.1。請下載 `Twitch-Tracking-Tool-v1.3.1-Windows-x64.zip`，完整解壓後執行 `Twitch 追台工具.exe`，保留同目錄的其他檔案與資料夾。
+目前版本：v1.4.2。請下載 `Twitch-Tracking-Tool-v1.4.2-Windows-x64.zip`，完整解壓後執行 `Twitch 追台工具.exe`，保留同目錄的其他檔案與資料夾。
 
 需使用 Windows 10／11（64 位元），並安裝 Microsoft Edge WebView2 Runtime。
 
@@ -17,6 +17,8 @@ Windows 多台直播追蹤工具，支援自由排版、觀看時間統計、開
 3. 加入台主並調整追蹤順序，即可在程式內觀看。
 
 按關閉可選擇縮至系統匣或結束程式，並記住選擇。
+
+多台預設優先使用 160p，放大時恢復原畫質。可在設定中調整聊天歷史上限、7TV 表情動畫及多台省記憶體模式。
 
 ## 更新
 
