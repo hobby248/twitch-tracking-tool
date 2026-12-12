@@ -31,3 +31,13 @@ Windows 多台直播追蹤工具，支援自由排版、觀看時間統計、開
 ## 授權
 
 本專案由 hobby248 擁有著作權的原始碼採用 [MIT 授權](LICENSE)。隨附的 7TV、Microsoft WebView2 等第三方元件及其商標不在本授權範圍內，適用各自的條款。
+
+## Code signing policy
+
+目前 v1.4.4 尚未由 SignPath Foundation 簽署。[簽署計畫](CODE_SIGNING.md) · [隱私政策與移除方式](PRIVACY.md)
+
+## 從原始碼建置簽署候選版
+
+在全新的 Windows x64 工作目錄，使用 PowerShell 7 與 .NET Framework 4.x 編譯器執行 `pwsh -File ./signpath/build.ps1`。腳本會下載並驗證 WebView2 SDK，將兩個未簽署的執行檔放在 `dist/signpath/unsigned`。
+
+已發布的 v1.4.4 包含 7TV。公開建置的候選版不內嵌 7TV，會沿用已有的擴充功能。全新安裝候選版時需另行安裝 7TV。

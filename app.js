@@ -1,38 +1,51 @@
 const STORAGE = {
+  autoUpdateEnabled: "twitchPin.autoUpdateEnabled",
+  watchTimeEnabled: "twitchPin.watchTimeEnabled",
   trackedChannels: "twitchPin.trackedChannels",
-  twitchClientId: "twitchPin.twitchClientId",
+  accountProfiles: "twitchPin.accountProfiles",
+  activeProfileId: "twitchPin.activeProfileId",
   twitchToken: "twitchPin.twitchToken",
   oauthState: "twitchPin.oauthState",
-  lowQuality: "twitchPin.lowQuality",
   viewerVolume: "twitchPin.viewerVolume",
   viewerMuted: "twitchPin.viewerMuted",
+  layoutColumns: "twitchPin.layoutColumns",
+  lowPerformanceMode: "twitchPin.lowPerformanceMode",
+  maxActiveViewers: "twitchPin.maxActiveViewers",
+  liveNotificationsEnabled: "twitchPin.liveNotificationsEnabled",
+  idleCacheCleanupEnabled: "twitchPin.idleCacheCleanupEnabled",
+  idleCacheCleanupDays: "twitchPin.idleCacheCleanupDays",
+  oldIdleCacheCleanupMinutes: "twitchPin.idleCacheCleanupMinutes",
   navigationLock: "twitchPin.navigationLock",
-  sidebarHidden: "twitchPin.sidebarHidden",
   oldPinnedChannel: "twitchPin.pinnedChannel",
   oldPinnedUser: "twitchPin.pinnedUser"
 };
 
 const DEFAULT_VOLUME = 0.01;
-const PLAYBACK_KEEPALIVE_MS = 10000;
-const OFFSCREEN_PLAYBACK_KEEPALIVE_MS = 1000;
-const PLAYBACK_SCROLL_SETTLE_MS = 300;
-const HOURLY_RELOAD_GRACE_MS = 1000;
+const TWITCH_CLIENT_ID = "bnv9sqppxtdnxul1zucqvmaa5mlk1v";
+const DEFAULT_PROFILE_ID = "default";
 const METADATA_REFRESH_MS = 60000;
 const TWITCH_BATCH_SIZE = 100;
 
 const refs = {
-  appShell: document.querySelector("#appShell"),
-  hideSidebarButton: document.querySelector("#hideSidebarButton"),
-  showSidebarButton: document.querySelector("#showSidebarButton"),
+  sevenTvButton: document.querySelector("#sevenTvButton"),
+  closeBehaviorSelect: document.querySelector("#closeBehaviorSelect"),
+  autoUpdateToggle: document.querySelector("#autoUpdateToggle"),
+  checkUpdateButton: document.querySelector("#checkUpdateButton"),
+  installUpdateButton: document.querySelector("#installUpdateButton"),
+  updateStatus: document.querySelector("#updateStatus"),
+  updateNotes: document.querySelector("#updateNotes"),
+  watchTimeToggle: document.querySelector("#watchTimeToggle"),
+  statisticsList: document.querySelector("#statisticsList"),
+  statisticsError: document.querySelector("#statisticsError"),
   trackForm: document.querySelector("#trackForm"),
   channelInput: document.querySelector("#channelInput"),
   addButton: document.querySelector("#addButton"),
   trackBadge: document.querySelector("#trackBadge"),
-  refreshButton: document.querySelector("#refreshButton"),
   clearAllButton: document.querySelector("#clearAllButton"),
-  clientIdInput: document.querySelector("#clientIdInput"),
+  exportTrackedButton: document.querySelector("#exportTrackedButton"),
+  importTrackedButton: document.querySelector("#importTrackedButton"),
+  importTrackedInput: document.querySelector("#importTrackedInput"),
   oauthRedirectUrl: document.querySelector("#oauthRedirectUrl"),
-  saveClientIdButton: document.querySelector("#saveClientIdButton"),
   loginWithTwitchButton: document.querySelector("#loginWithTwitchButton"),
   tokenInput: document.querySelector("#tokenInput"),
   tokenStatus: document.querySelector("#tokenStatus"),
@@ -41,77 +54,134 @@ const refs = {
   clearTokenButton: document.querySelector("#clearTokenButton"),
   tokenHelper: document.querySelector("#tokenHelper"),
   navigationLockToggle: document.querySelector("#navigationLockToggle"),
+  layoutColumnsSelect: document.querySelector("#layoutColumnsSelect"),
+  lowPerformanceModeToggle: document.querySelector("#lowPerformanceModeToggle"),
+  maxActiveViewersInput: document.querySelector("#maxActiveViewersInput"),
+  viewerLimitStatus: document.querySelector("#viewerLimitStatus"),
   openExtensionsFolderButton: document.querySelector("#openExtensionsFolderButton"),
   reloadExtensionsButton: document.querySelector("#reloadExtensionsButton"),
   extensionsStatusButton: document.querySelector("#extensionsStatusButton"),
   clearCacheButton: document.querySelector("#clearCacheButton"),
+  exportSettingsButton: document.querySelector("#exportSettingsButton"),
+  importSettingsButton: document.querySelector("#importSettingsButton"),
+  importSettingsInput: document.querySelector("#importSettingsInput"),
+  idleCacheCleanupToggle: document.querySelector("#idleCacheCleanupToggle"),
+  idleCacheDaysInput: document.querySelector("#idleCacheDaysInput"),
+  cacheLocationInput: document.querySelector("#cacheLocationInput"),
+  browseCacheLocationButton: document.querySelector("#browseCacheLocationButton"),
+  saveCacheLocationButton: document.querySelector("#saveCacheLocationButton"),
+  resetCacheLocationButton: document.querySelector("#resetCacheLocationButton"),
+  openCacheLocationButton: document.querySelector("#openCacheLocationButton"),
+  cacheLocationStatus: document.querySelector("#cacheLocationStatus"),
+  liveNotificationToggle: document.querySelector("#liveNotificationToggle"),
+  enableAllNotificationsButton: document.querySelector("#enableAllNotificationsButton"),
+  disableAllNotificationsButton: document.querySelector("#disableAllNotificationsButton"),
   volumeSlider: document.querySelector("#volumeSlider"),
   volumeValue: document.querySelector("#volumeValue"),
   muteButton: document.querySelector("#muteButton"),
-  openPointsModeButton: document.querySelector("#openPointsModeButton"),
-  openOriginalGridButton: document.querySelector("#openOriginalGridButton"),
   openTwitchLoginButton: document.querySelector("#openTwitchLoginButton"),
-  openClaimChannelButton: document.querySelector("#openClaimChannelButton"),
-  openLiveChannelsButton: document.querySelector("#openLiveChannelsButton"),
-  openDropsButton: document.querySelector("#openDropsButton"),
-  openAllChannelsButton: document.querySelector("#openAllChannelsButton"),
   onlineCount: document.querySelector("#onlineCount"),
   offlineCount: document.querySelector("#offlineCount"),
   trackedList: document.querySelector("#trackedList"),
-  stageStatus: document.querySelector("#stageStatus"),
-  stageTitle: document.querySelector("#stageTitle"),
-  openGridStageButton: document.querySelector("#openGridStageButton"),
-  lowQualityButton: document.querySelector("#lowQualityButton"),
-  openTwitchLink: document.querySelector("#openTwitchLink"),
-  emptyState: document.querySelector("#emptyState"),
-  streamGrid: document.querySelector("#streamGrid"),
   toast: document.querySelector("#toast")
 };
 
 const state = {
+  autoUpdateEnabled: localStorage.getItem(STORAGE.autoUpdateEnabled) === "true",
+  animate7tv: localStorage.getItem("twitchPin.animate7tv") !== "false",
+  settingsIdle: false,
+  multiMemory: localStorage.getItem("twitchPin.multiMemory") !== "false",
+  chatLimit: normalizeChatLimit(localStorage.getItem("twitchPin.chatLimit")),
+  watchTimeEnabled: localStorage.getItem(STORAGE.watchTimeEnabled) !== "false",
+  watchStatistics: [],
   trackedChannels: loadTrackedChannels(),
-  twitchClientId: localStorage.getItem(STORAGE.twitchClientId) || "",
+  accountProfiles: loadAccountProfiles(),
+  activeProfileId: localStorage.getItem(STORAGE.activeProfileId) || DEFAULT_PROFILE_ID,
   twitchToken: localStorage.getItem(STORAGE.twitchToken) || "",
   tokenInfo: null,
   metadataRefreshTimer: 0,
   metadataRefreshing: false,
+  metadataReady: false,
   lastMetadataError: "",
-  lowQuality: localStorage.getItem(STORAGE.lowQuality) === "true",
   viewerVolume: loadViewerVolume(),
   viewerMuted: localStorage.getItem(STORAGE.viewerMuted) === "true",
+  layoutColumns: normalizeLayoutColumns(localStorage.getItem(STORAGE.layoutColumns)),
+  lowPerformanceMode: localStorage.getItem(STORAGE.lowPerformanceMode) === "true",
+  maxActiveViewers: normalizeViewerLimit(localStorage.getItem(STORAGE.maxActiveViewers)),
+  trackedListSignature: null,
+  liveNotificationsEnabled: localStorage.getItem(STORAGE.liveNotificationsEnabled) !== "false",
+  liveNotificationPrimed: false,
+  idleCacheCleanupEnabled: localStorage.getItem(STORAGE.idleCacheCleanupEnabled) === "true",
+  idleCacheCleanupDays: loadIdleCacheCleanupDays(),
+  lastUserActivityAt: Date.now(),
+  lastIdleCacheCleanupAt: 0,
+  idleCacheCleanupTimer: 0,
+  cacheLocation: "",
+  effectiveCacheLocation: "",
   navigationLock: localStorage.getItem(STORAGE.navigationLock) === "true",
-  sidebarHidden: localStorage.getItem(STORAGE.sidebarHidden) === "true",
   channelStates: new Map(),
-  players: new Map(),
-  playerRetryTimer: 0,
-  playbackKeepaliveTimer: 0,
-  offscreenPlaybackKeepaliveTimer: 0,
-  playbackResumeFrame: 0,
-  playbackResumeTimer: 0,
-  hourlyReloadTimer: 0,
-  playerVisibilityObserver: null,
-  offscreenPlayerLogins: new Set()
 };
 
 bindEvents();
 boot();
 
 function bindEvents() {
-  refs.hideSidebarButton?.addEventListener("click", () => {
-    setSidebarHidden(true);
+  refs.sevenTvButton?.addEventListener("click", () => postAccountProfileAction("7tv", state.activeProfileId));
+  refs.closeBehaviorSelect?.addEventListener("change", () => {
+    window.chrome?.webview?.postMessage({ type: "close-behavior", value: refs.closeBehaviorSelect.value });
   });
-
-  refs.showSidebarButton?.addEventListener("click", () => {
-    setSidebarHidden(false);
+  refs.exportTrackedButton?.addEventListener("click", () => {
+    downloadTextFile(`twitch-tracked-channels-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(buildTrackedExport(), null, 2));
+    toast(`已匯出 ${state.trackedChannels.length} 個台主。`);
+  });
+  refs.importTrackedButton?.addEventListener("click", () => refs.importTrackedInput?.click());
+  refs.importTrackedInput?.addEventListener("change", () => {
+    const file = refs.importTrackedInput.files?.[0];
+    refs.importTrackedInput.value = "";
+    if (file) importTrackedFile(file);
+  });
+  refs.autoUpdateToggle?.addEventListener("change", () => {
+    state.autoUpdateEnabled = refs.autoUpdateToggle.checked;
+    localStorage.setItem(STORAGE.autoUpdateEnabled, String(state.autoUpdateEnabled));
+    postUpdateSettings();
+  });
+  refs.checkUpdateButton?.addEventListener("click", () => postUpdateAction("check"));
+  refs.installUpdateButton?.addEventListener("click", () => postUpdateAction("install"));
+  refs.watchTimeToggle?.addEventListener("change", () => {
+    state.watchTimeEnabled = refs.watchTimeToggle.checked;
+    saveStatisticsSettings();
+  });
+  refs.layoutColumnsSelect?.addEventListener("change", () => {
+    state.layoutColumns = normalizeLayoutColumns(refs.layoutColumnsSelect.value);
+    localStorage.setItem(STORAGE.layoutColumns, String(state.layoutColumns));
+    postLayoutSettings();
+  });
+  document.querySelector("#animate7tv")?.addEventListener("change", event => {
+    state.animate7tv = event.target.checked;
+    syncMemory();
+  });
+  document.querySelector("#multiMemory")?.addEventListener("change", event => {
+    state.multiMemory = event.target.checked;
+    syncMemory();
+  });
+  document.querySelector("#chatLimit")?.addEventListener("change", event => {
+    state.chatLimit = normalizeChatLimit(event.target.value);
+    syncMemory();
+  });
+  refs.lowPerformanceModeToggle?.addEventListener("change", () => {
+    state.lowPerformanceMode = refs.lowPerformanceModeToggle.checked;
+    savePerformanceSettings();
+    render();
+  });
+  refs.maxActiveViewersInput?.addEventListener("change", () => {
+    state.maxActiveViewers = normalizeViewerLimit(refs.maxActiveViewersInput.value);
+    savePerformanceSettings();
+    render();
   });
 
   refs.trackForm.addEventListener("submit", (event) => {
     event.preventDefault();
     addChannels(refs.channelInput.value);
-  });
-
-  refs.refreshButton.addEventListener("click", () => {
-    reloadNonLivePlayers();
   });
 
   refs.clearAllButton.addEventListener("click", () => {
@@ -124,14 +194,6 @@ function bindEvents() {
       render();
       toast("已清空追蹤清單。");
     }
-  });
-
-  refs.clientIdInput.addEventListener("input", () => {
-    renderAccount();
-  });
-
-  refs.saveClientIdButton.addEventListener("click", () => {
-    saveClientIdFromInput();
   });
 
   refs.loginWithTwitchButton.addEventListener("click", () => {
@@ -172,45 +234,61 @@ function bindEvents() {
     }
   });
 
+  refs.idleCacheCleanupToggle?.addEventListener("change", () => {
+    setIdleCacheCleanupEnabled(refs.idleCacheCleanupToggle.checked);
+  });
+
+  refs.idleCacheDaysInput?.addEventListener("change", () => {
+    setIdleCacheCleanupDays(refs.idleCacheDaysInput.value);
+  });
+
+  refs.saveCacheLocationButton?.addEventListener("click", () => {
+    postCacheLocationAction("save", refs.cacheLocationInput?.value || "");
+  });
+
+  refs.resetCacheLocationButton?.addEventListener("click", () => {
+    refs.cacheLocationInput.value = "";
+    postCacheLocationAction("save", "");
+  });
+
+  refs.browseCacheLocationButton?.addEventListener("click", () => {
+    postCacheLocationAction("browse", refs.cacheLocationInput?.value || "");
+  });
+
+  refs.openCacheLocationButton?.addEventListener("click", () => {
+    postCacheLocationAction("open", refs.cacheLocationInput?.value || "");
+  });
+
+  refs.exportSettingsButton?.addEventListener("click", () => {
+    exportSettings();
+  });
+
+  refs.importSettingsButton?.addEventListener("click", () => {
+    refs.importSettingsInput?.click();
+  });
+
+  refs.importSettingsInput?.addEventListener("change", () => {
+    const file = refs.importSettingsInput.files?.[0];
+    if (file) {
+      importSettingsFile(file);
+    }
+    refs.importSettingsInput.value = "";
+  });
+
+  refs.liveNotificationToggle?.addEventListener("change", () => {
+    setLiveNotificationsEnabled(refs.liveNotificationToggle.checked);
+  });
+
+  refs.enableAllNotificationsButton?.addEventListener("click", () => {
+    setAllChannelNotifications(true);
+  });
+
+  refs.disableAllNotificationsButton?.addEventListener("click", () => {
+    setAllChannelNotifications(false);
+  });
+
   refs.openTwitchLoginButton?.addEventListener("click", () => {
-    window.open("https://www.twitch.tv/login", "_blank", "noreferrer");
-  });
-
-  refs.openPointsModeButton?.addEventListener("click", () => {
-    openPointAccumulationMode();
-  });
-
-  refs.openOriginalGridButton?.addEventListener("click", () => {
-    openOriginalGrid();
-  });
-
-  refs.openGridStageButton?.addEventListener("click", () => {
-    openOriginalGrid();
-  });
-
-  refs.openClaimChannelButton?.addEventListener("click", () => {
-    openClaimChannel();
-  });
-
-  refs.openLiveChannelsButton?.addEventListener("click", () => {
-    openLiveTrackedChannels();
-  });
-
-  refs.openDropsButton?.addEventListener("click", () => {
-    window.open("https://www.twitch.tv/drops/inventory", "_blank", "noreferrer");
-  });
-
-  refs.openAllChannelsButton?.addEventListener("click", () => {
-    openAllTrackedChannels();
-  });
-
-  refs.lowQualityButton?.addEventListener("click", () => {
-    state.lowQuality = !state.lowQuality;
-    localStorage.setItem(STORAGE.lowQuality, String(state.lowQuality));
-    applyQualityToAllPlayers();
-    keepPlaybackActive();
-    render();
-    toast(state.lowQuality ? "已嘗試將所有播放器切到最低可用解析度。" : "已嘗試恢復所有播放器為自動畫質。");
+    postAccountProfileAction("login", state.activeProfileId);
   });
 
   refs.volumeSlider?.addEventListener("input", () => {
@@ -222,33 +300,29 @@ function bindEvents() {
   });
 
   refs.trackedList.addEventListener("click", handleChannelAction);
-  refs.streamGrid?.addEventListener("click", handleChannelAction);
-  document.addEventListener("visibilitychange", keepPlaybackActiveWithRetry);
-  window.addEventListener("focus", keepPlaybackActiveWithRetry);
-  window.addEventListener("pageshow", keepPlaybackActiveWithRetry);
-  window.addEventListener("resize", schedulePlaybackResume);
-  window.addEventListener("scroll", schedulePlaybackResume, { passive: true });
-  document.addEventListener("scroll", schedulePlaybackResume, true);
-  document.addEventListener("wheel", schedulePlaybackResume, { passive: true, capture: true });
-  document.addEventListener("touchmove", schedulePlaybackResume, { passive: true, capture: true });
-  document.addEventListener("pointerdown", keepPlaybackActiveWithRetry);
-  document.addEventListener("keydown", keepPlaybackActiveWithRetry);
+  refs.trackedList.addEventListener("change", handleTrackedNotificationChange);
+  window.chrome?.webview?.addEventListener("message", handleHostMessage);
+  for (const eventName of ["pointerdown", "keydown", "wheel", "touchstart", "mousemove"]) {
+    document.addEventListener(eventName, markUserActivity, { passive: true, capture: true });
+  }
 }
 
 function boot() {
+  window.chrome?.webview?.postMessage({ type: "close-behavior" });
   handleOAuthRedirect();
   ensureInitialChannelStates();
-  refs.clientIdInput.value = state.twitchClientId;
   refs.tokenInput.value = state.twitchToken;
   updateOAuthRedirectUrl();
   startMetadataRefresh();
-  startPlaybackKeepalive();
-  scheduleNextHourlyReload();
-  startPlayerVisibilityObserver();
-  applySidebarVisibility();
+  startIdleCacheCleanupTimer();
+  syncMemory();
+  postLayoutSettings();
   render();
+  postStatisticsSettings();
+  postUpdateSettings();
   postAudioSettings();
   postNavigationLockSettings();
+  postCacheLocationAction("status", "");
   refreshChannelInfo({ silent: true });
 }
 
@@ -273,6 +347,8 @@ function addChannels(input) {
       login,
       display_name: login,
       profile_image_url: "",
+      profile_id: state.activeProfileId || DEFAULT_PROFILE_ID,
+      live_notify: true,
       added_at: new Date().toISOString()
     };
     state.trackedChannels.push(channel);
@@ -293,37 +369,6 @@ function addChannels(input) {
   }
 }
 
-function reloadNonLivePlayers(options = {}) {
-  if (!state.trackedChannels.length) {
-    return;
-  }
-
-  for (const channel of state.trackedChannels) {
-    if (!isChannelKnownOnline(channel.login)) {
-      destroyPlayer(channel.login);
-    }
-  }
-
-  renderChannelCards();
-  if (!options.silent) {
-    toast("已重新載入非直播中的播放器。直播中的播放器不會被動。");
-  }
-}
-
-function scheduleNextHourlyReload() {
-  window.clearTimeout(state.hourlyReloadTimer);
-  state.hourlyReloadTimer = window.setTimeout(() => {
-    reloadNonLivePlayers({ silent: true });
-    scheduleNextHourlyReload();
-  }, getDelayUntilNextHour());
-}
-
-function getDelayUntilNextHour(now = new Date()) {
-  const nextHour = new Date(now);
-  nextHour.setHours(now.getHours() + 1, 0, 0, 0);
-  return Math.max(HOURLY_RELOAD_GRACE_MS, nextHour.getTime() - now.getTime());
-}
-
 function handleChannelAction(event) {
   const target = event.target.closest("[data-action]");
   if (!target) {
@@ -341,60 +386,73 @@ function handleChannelAction(event) {
     removeChannel(login);
     render();
     toast(`已移除 ${login}。`);
+    return;
   }
+
+  if (action === "move-up" || action === "move-down") {
+    const moved = moveChannel(login, action === "move-up" ? -1 : 1);
+    if (moved) {
+      render();
+      toast("已更新觀看優先順序。");
+    }
+  }
+}
+
+function moveChannel(login, direction) {
+  const index = state.trackedChannels.findIndex((channel) => channel.login === login);
+  if (index < 0) {
+    return false;
+  }
+
+  const nextIndex = index + direction;
+  if (nextIndex < 0 || nextIndex >= state.trackedChannels.length) {
+    return false;
+  }
+
+  const [channel] = state.trackedChannels.splice(index, 1);
+  state.trackedChannels.splice(nextIndex, 0, channel);
+  saveTrackedChannels();
+  return true;
 }
 
 function removeChannel(login) {
   state.trackedChannels = state.trackedChannels.filter((channel) => channel.login !== login);
   state.channelStates.delete(login);
-  removeOffscreenPlayer(login);
-  destroyPlayer(login);
 
   saveTrackedChannels();
 }
 
-function clearAllChannels() {
-  for (const channel of state.trackedChannels) {
-    destroyPlayer(channel.login);
-  }
-
-  state.trackedChannels = [];
-  state.channelStates.clear();
-  clearOffscreenPlayers();
-  saveTrackedChannels();
-}
-
-function saveClientIdFromInput() {
-  const clientId = normalizeClientId(refs.clientIdInput.value);
-  if (!clientId) {
-    toast("請先貼上 Twitch Client ID。");
-    refs.clientIdInput.focus();
-    return "";
-  }
-
-  state.twitchClientId = clientId;
-  localStorage.setItem(STORAGE.twitchClientId, clientId);
-  refs.clientIdInput.value = clientId;
-  render();
-  toast("已儲存 Client ID。");
-  return clientId;
-}
-
-function startTwitchOAuth() {
-  const clientId = normalizeClientId(refs.clientIdInput.value) || state.twitchClientId;
-  if (!clientId) {
-    toast("請先輸入 Client ID。");
-    refs.clientIdInput.focus();
+function handleTrackedNotificationChange(event) {
+  const toggle = event.target.closest("[data-notify-toggle]");
+  if (!toggle) {
     return;
   }
 
-  state.twitchClientId = clientId;
-  localStorage.setItem(STORAGE.twitchClientId, clientId);
+  const row = toggle.closest("[data-login]");
+  const login = row?.dataset.login || "";
+  const channel = state.trackedChannels.find((item) => item.login === login);
+  if (!channel) {
+    return;
+  }
+
+  channel.live_notify = Boolean(toggle.checked);
+  saveTrackedChannels();
+  renderTrackedList();
+  toast(`@${channel.login} 開台通知已${channel.live_notify ? "開啟" : "關閉"}。`);
+}
+
+function clearAllChannels() {
+  state.trackedChannels = [];
+  state.channelStates.clear();
+  saveTrackedChannels();
+}
+
+function startTwitchOAuth() {
   const oauthState = createOAuthState();
   localStorage.setItem(STORAGE.oauthState, oauthState);
   const redirectUri = oauthRedirectUri();
   const params = new URLSearchParams({
-    client_id: clientId,
+    client_id: TWITCH_CLIENT_ID,
     redirect_uri: redirectUri,
     response_type: "token",
     scope: "",
@@ -405,11 +463,12 @@ function startTwitchOAuth() {
 }
 
 function handleOAuthRedirect() {
-  if (!location.hash || !location.hash.includes("access_token")) {
+  if (!location.hash) {
     return;
   }
 
   const params = new URLSearchParams(location.hash.slice(1));
+  if (!params.has("access_token") && !params.has("error")) return;
   const error = params.get("error_description") || params.get("error");
   if (error) {
     state.lastMetadataError = error;
@@ -420,7 +479,7 @@ function handleOAuthRedirect() {
 
   const expectedState = localStorage.getItem(STORAGE.oauthState) || "";
   const returnedState = params.get("state") || "";
-  if (expectedState && expectedState !== returnedState) {
+  if (!expectedState || expectedState !== returnedState) {
     state.lastMetadataError = "OAuth state 不一致，已拒絕這次登入結果。";
     cleanOAuthUrl();
     toast(state.lastMetadataError);
@@ -446,10 +505,6 @@ function handleOAuthRedirect() {
 function cleanOAuthUrl() {
   const cleanPath = `${location.origin}/`;
   history.replaceState(null, "", cleanPath);
-}
-
-function normalizeClientId(value) {
-  return String(value || "").trim().replace(/[^a-z0-9]/gi, "");
 }
 
 function oauthRedirectUri() {
@@ -536,24 +591,28 @@ async function refreshChannelInfo(options = {}) {
   }
 
   state.metadataRefreshing = true;
+  const requestedToken = state.twitchToken;
   state.lastMetadataError = "";
-  render();
+  renderAccount();
 
   try {
     const chunks = chunk(state.trackedChannels.map((channel) => channel.login), TWITCH_BATCH_SIZE);
+    const results = [];
     for (const logins of chunks) {
       const payload = await fetchTwitchChannelInfo(logins);
-      applyTwitchChannelInfo(payload);
+      if (state.twitchToken !== requestedToken) return;
+      results.push({ payload, logins });
     }
+    for (const { payload, logins } of results) applyTwitchChannelInfo(payload, logins);
+    state.metadataReady = true;
+    state.liveNotificationPrimed = true;
 
     saveTrackedChannels();
-    render();
     if (!options.silent) {
       toast("已更新台主資訊。");
     }
   } catch (error) {
     state.lastMetadataError = error?.message || "更新台主資訊失敗。";
-    render();
     if (!options.silent || options.force) {
       toast(state.lastMetadataError);
     }
@@ -650,7 +709,7 @@ function buildRepeatedQuery(name, values) {
   return `?${values.map((value) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join("&")}`;
 }
 
-function applyTwitchChannelInfo(payload) {
+function applyTwitchChannelInfo(payload, requestedLogins = state.trackedChannels.map((channel) => channel.login)) {
   state.tokenInfo = {
     login: payload.token_login || "",
     expires_in: Number(payload.expires_in || 0),
@@ -667,8 +726,12 @@ function applyTwitchChannelInfo(payload) {
     streams.set(String(stream.user_login || "").toLowerCase(), stream);
   }
 
+  const liveNotifications = [];
+  const requested = new Set(requestedLogins);
   for (const channel of state.trackedChannels) {
     const login = channel.login.toLowerCase();
+    if (!requested.has(login)) continue;
+    const previousStatus = state.channelStates.get(login) || "unknown";
     const user = users.get(login);
     const stream = streams.get(login);
 
@@ -690,12 +753,21 @@ function applyTwitchChannelInfo(payload) {
         started_at: String(stream.started_at || ""),
         language: String(stream.language || "")
       };
+      if (state.liveNotificationPrimed && previousStatus !== "online" && shouldNotifyChannel(channel)) {
+        liveNotifications.push(channel);
+      }
     } else if (user) {
       state.channelStates.set(login, "offline");
       channel.stream = null;
     } else {
       state.channelStates.set(login, "missing");
       channel.stream = null;
+    }
+  }
+
+  if (state.liveNotificationPrimed) {
+    for (const channel of liveNotifications) {
+      postLiveNotification(channel);
     }
   }
 }
@@ -708,67 +780,47 @@ function chunk(items, size) {
   return chunks;
 }
 
+window.setSettingsIdle = setSettingsIdle;
+function setSettingsIdle(idle) {
+  const changed = state.settingsIdle !== idle;
+  state.settingsIdle = idle;
+  if (!idle && changed) render();
+  return idle && !state.metadataRefreshing && !state.idleCacheCleanupEnabled &&
+    !(state.twitchToken && state.trackedChannels.length);
+}
+
 function render() {
-  renderLayoutControls();
+  if (state.settingsIdle) {
+    postViewerChannels(getVisibleChannels());
+    return;
+  }
+  if (refs.autoUpdateToggle) refs.autoUpdateToggle.checked = state.autoUpdateEnabled;
+  renderStatistics();
+  if (refs.layoutColumnsSelect) refs.layoutColumnsSelect.value = String(state.layoutColumns);
   renderAccount();
   renderNavigationControls();
+  ensureValidActiveProfile();
+  renderNotificationControls();
+  renderCacheControls();
   renderSummary();
   renderAudioControls();
   renderTrackedList();
   renderChannelCards();
 }
 
-function renderLayoutControls() {
-  if (refs.lowQualityButton) {
-    refs.lowQualityButton.textContent = state.lowQuality ? "自動畫質" : "低解析度";
-    refs.lowQualityButton.setAttribute("aria-pressed", String(state.lowQuality));
-    refs.lowQualityButton.className = `button ${state.lowQuality ? "button-primary" : "button-secondary"}`;
-  }
-  applySidebarVisibility();
-}
-
-function setSidebarHidden(hidden) {
-  state.sidebarHidden = hidden;
-  localStorage.setItem(STORAGE.sidebarHidden, String(hidden));
-  applySidebarVisibility();
-  window.requestAnimationFrame(() => {
-    updateAllPlayerVisibility();
-    keepPlaybackActiveWithRetry();
-  });
-}
-
-function applySidebarVisibility() {
-  if (!refs.appShell || !refs.hideSidebarButton || !refs.showSidebarButton) {
-    return;
-  }
-
-  refs.appShell.classList.toggle("sidebar-hidden", state.sidebarHidden);
-  refs.hideSidebarButton.hidden = state.sidebarHidden;
-  refs.showSidebarButton.hidden = !state.sidebarHidden;
-  refs.showSidebarButton.setAttribute("aria-expanded", String(!state.sidebarHidden));
-  refs.hideSidebarButton.setAttribute("aria-expanded", String(!state.sidebarHidden));
-}
 
 function renderAccount() {
+  if (state.settingsIdle) return;
   refs.addButton.disabled = false;
-  refs.refreshButton.disabled = !state.trackedChannels.length;
   refs.clearAllButton.disabled = !state.trackedChannels.length;
-  refs.loginWithTwitchButton.disabled = !normalizeClientId(refs.clientIdInput.value || state.twitchClientId);
+  refs.loginWithTwitchButton.disabled = false;
   refs.refreshInfoButton.disabled = !state.twitchToken || !state.trackedChannels.length || state.metadataRefreshing;
   refs.clearTokenButton.disabled = !state.twitchToken;
-  if (refs.openPointsModeButton) refs.openPointsModeButton.disabled = !state.trackedChannels.length;
-  if (refs.openOriginalGridButton) refs.openOriginalGridButton.disabled = !state.trackedChannels.length;
-  if (refs.openGridStageButton) refs.openGridStageButton.disabled = !state.trackedChannels.length;
-  if (refs.openClaimChannelButton) refs.openClaimChannelButton.disabled = !state.trackedChannels.length;
-  if (refs.openLiveChannelsButton) refs.openLiveChannelsButton.disabled = !state.trackedChannels.length;
-  if (refs.openAllChannelsButton) refs.openAllChannelsButton.disabled = !state.trackedChannels.length;
 
   if (!state.twitchToken) {
     refs.tokenStatus.textContent = "未設定";
     refs.tokenStatus.className = "badge badge-muted";
-    refs.tokenHelper.textContent = state.twitchClientId
-      ? "已儲存 Client ID。請按「登入取得 Token」完成 Twitch 授權，Token 只用來查台主資訊。"
-      : "請先填 Twitch Client ID。播放與忠誠點仍使用 Twitch 原站頁，不用內嵌播放器。";
+    refs.tokenHelper.textContent = "尚未登入";
   } else if (state.metadataRefreshing) {
     refs.tokenStatus.textContent = "更新中";
     refs.tokenStatus.className = "badge badge-offline";
@@ -794,6 +846,39 @@ function renderNavigationControls() {
   }
 }
 
+function renderNotificationControls() {
+  if (refs.liveNotificationToggle) {
+    refs.liveNotificationToggle.checked = state.liveNotificationsEnabled;
+  }
+
+  const hasChannels = state.trackedChannels.length > 0;
+  if (refs.enableAllNotificationsButton) {
+    refs.enableAllNotificationsButton.disabled = !hasChannels;
+  }
+  if (refs.disableAllNotificationsButton) {
+    refs.disableAllNotificationsButton.disabled = !hasChannels;
+  }
+}
+
+function renderCacheControls() {
+  if (refs.idleCacheCleanupToggle) {
+    refs.idleCacheCleanupToggle.checked = state.idleCacheCleanupEnabled;
+  }
+  if (refs.idleCacheDaysInput) {
+    refs.idleCacheDaysInput.value = String(state.idleCacheCleanupDays);
+    refs.idleCacheDaysInput.disabled = !state.idleCacheCleanupEnabled;
+  }
+  if (refs.cacheLocationInput && document.activeElement !== refs.cacheLocationInput) {
+    refs.cacheLocationInput.value = state.cacheLocation || "";
+  }
+  if (refs.cacheLocationStatus) {
+    const current = state.effectiveCacheLocation || "讀取中";
+    refs.cacheLocationStatus.textContent = state.cacheLocation
+      ? `目標位置：${state.cacheLocation}。下次啟動會先轉移 WebView2 資料；目前使用：${current}`
+      : `使用預設位置：${current}`;
+  }
+}
+
 function renderSummary() {
   const total = state.trackedChannels.length;
   const online = countChannelsByState("online");
@@ -804,27 +889,6 @@ function renderSummary() {
   refs.trackBadge.className = `badge ${total ? "badge-online" : "badge-muted"}`;
   refs.onlineCount.textContent = String(online);
   refs.offlineCount.textContent = state.twitchToken ? String(hidden || offline) : "原站";
-
-  if (!refs.stageStatus || !refs.stageTitle || !refs.openTwitchLink) {
-    return;
-  }
-
-  if (!total) {
-    refs.stageStatus.textContent = "待機";
-    refs.stageStatus.className = "badge badge-muted";
-    refs.stageTitle.textContent = "尚未加入追蹤台主";
-    refs.openTwitchLink.href = "https://www.twitch.tv";
-    return;
-  }
-
-  refs.stageStatus.textContent = state.twitchToken ? "Token 資訊" : "原站模式";
-  refs.stageStatus.className = state.twitchToken ? "badge badge-online" : "badge badge-muted";
-  refs.stageTitle.textContent = state.twitchToken
-    ? `${online} 台直播中，${hidden} 台未開台已隱藏；播放仍使用 Twitch 原站頁`
-    : `${total} 台追蹤中，使用 Twitch 原站頁`;
-
-  const focusLogin = state.trackedChannels[0]?.login;
-  refs.openTwitchLink.href = focusLogin ? `https://www.twitch.tv/${focusLogin}` : "https://www.twitch.tv";
 }
 
 function renderAudioControls() {
@@ -853,9 +917,16 @@ function countAutoHiddenChannels() {
 }
 
 function renderTrackedList() {
+  const signature = JSON.stringify([
+    state.trackedChannels.map((channel) => [channel.login, channel.display_name,
+      channel.profile_image_url, getChannelProfileId(channel), channel.live_notify !== false,
+      state.channelStates.get(channel.login)]), state.accountProfiles,
+  ]);
+  if (state.trackedListSignature === signature) return;
+  state.trackedListSignature = signature;
   refs.trackedList.replaceChildren();
 
-  for (const channel of state.trackedChannels) {
+  for (const [index, channel] of state.trackedChannels.entries()) {
     const row = document.createElement("div");
     row.className = "tracked-row";
     row.dataset.login = channel.login;
@@ -865,11 +936,47 @@ function renderTrackedList() {
     image.alt = channel.display_name || channel.login;
 
     const text = document.createElement("div");
+    text.className = "tracked-info";
     const name = document.createElement("strong");
     name.textContent = channel.display_name || channel.login;
     const login = document.createElement("span");
     login.textContent = `@${channel.login}`;
     text.append(name, login);
+
+    const orderButtons = document.createElement("div");
+    orderButtons.className = "order-buttons";
+
+    const moveUp = document.createElement("button");
+    moveUp.type = "button";
+    moveUp.className = "icon-button";
+    moveUp.dataset.action = "move-up";
+    moveUp.title = "提高優先順序";
+    moveUp.setAttribute("aria-label", `提高 ${channel.login} 優先順序`);
+    moveUp.disabled = index === 0;
+    moveUp.textContent = "上";
+
+    const moveDown = document.createElement("button");
+    moveDown.type = "button";
+    moveDown.className = "icon-button";
+    moveDown.dataset.action = "move-down";
+    moveDown.title = "降低優先順序";
+    moveDown.setAttribute("aria-label", `降低 ${channel.login} 優先順序`);
+    moveDown.disabled = index === state.trackedChannels.length - 1;
+    moveDown.textContent = "下";
+
+    orderButtons.append(moveUp, moveDown);
+
+    const notifyLabel = document.createElement("label");
+    notifyLabel.className = "notify-toggle";
+    notifyLabel.title = "開台通知";
+    const notifyToggle = document.createElement("input");
+    notifyToggle.type = "checkbox";
+    notifyToggle.dataset.notifyToggle = "true";
+    notifyToggle.checked = channel.live_notify !== false;
+    notifyToggle.setAttribute("aria-label", `${channel.login} 開台通知`);
+    const notifyText = document.createElement("span");
+    notifyText.textContent = "通知";
+    notifyLabel.append(notifyToggle, notifyText);
 
     const status = document.createElement("span");
     const statusInfo = getStatusInfo(channel.login);
@@ -884,45 +991,46 @@ function renderTrackedList() {
     remove.setAttribute("aria-label", `移除 ${channel.login}`);
     remove.textContent = "X";
 
-    row.append(image, text, status, remove);
+    const actions = document.createElement("div");
+    actions.className = "tracked-actions";
+    actions.append(orderButtons, notifyLabel, status, remove);
+
+    row.append(image, text, actions);
     refs.trackedList.append(row);
   }
 }
 
 function renderChannelCards() {
   const visibleChannels = getVisibleChannels();
+  if (refs.lowPerformanceModeToggle) refs.lowPerformanceModeToggle.checked = state.lowPerformanceMode;
+  if (refs.maxActiveViewersInput) {
+    refs.maxActiveViewersInput.disabled = !state.lowPerformanceMode;
+    refs.maxActiveViewersInput.value = state.maxActiveViewers;
+  }
+  if (refs.viewerLimitStatus) {
+    const eligible = state.trackedChannels.filter((channel) => !isAutoHiddenChannel(channel)).length;
+    refs.viewerLimitStatus.textContent = `載入 ${visibleChannels.length} 台 / 待命 ${eligible - visibleChannels.length} 台`;
+    if (!state.twitchToken) refs.viewerLimitStatus.textContent = "請先登入取得 Token，確認開台狀態後開始載入。";
+    else if (!state.metadataReady) refs.viewerLimitStatus.textContent = state.lastMetadataError
+      ? "開台狀態查詢失敗，等待重試。" : "等待確認開台狀態。";
+  }
   postViewerChannels(visibleChannels);
-  if (!refs.streamGrid || !refs.emptyState) {
-    return;
-  }
+}
 
-  renderEmptyState(visibleChannels.length);
-  refs.emptyState.hidden = visibleChannels.length > 0;
-  refs.streamGrid.dataset.layout = getGridLayout(visibleChannels.length);
+function normalizeViewerLimit(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.max(1, Math.min(32, Math.floor(number))) : 4;
+}
 
-  const active = new Set(visibleChannels.map((channel) => channel.login));
-  for (const card of Array.from(refs.streamGrid.querySelectorAll("[data-card-login]"))) {
-    const login = card.dataset.cardLogin;
-    if (!active.has(login)) {
-      removeOffscreenPlayer(login);
-      destroyPlayer(login);
-      card.remove();
-    }
-  }
-
-  for (const channel of visibleChannels) {
-    let card = refs.streamGrid.querySelector(`[data-card-login="${cssEscape(channel.login)}"]`);
-    if (!card) {
-      card = createChannelCard(channel);
-      refs.streamGrid.append(card);
-    }
-
-    updateChannelCard(card, channel);
-  }
+function savePerformanceSettings() {
+  localStorage.setItem(STORAGE.lowPerformanceMode, String(state.lowPerformanceMode));
+  localStorage.setItem(STORAGE.maxActiveViewers, String(state.maxActiveViewers));
 }
 
 function getVisibleChannels(channels = state.trackedChannels) {
-  return channels.filter((channel) => !isAutoHiddenChannel(channel));
+  if (!state.twitchToken || !state.metadataReady) return [];
+  const visible = channels.filter((channel) => state.channelStates.get(channel.login) === "online");
+  return state.lowPerformanceMode ? visible.slice(0, state.maxActiveViewers) : visible;
 }
 
 function postViewerChannels(channels = getVisibleChannels()) {
@@ -933,10 +1041,23 @@ function postViewerChannels(channels = getVisibleChannels()) {
   window.chrome.webview.postMessage({
     type: "viewer-channels",
     channels: channels
-      .map((channel) => channel.login)
-      .filter(Boolean),
+      .map((channel) => ({
+        login: channel.login,
+        profileId: getChannelProfileId(channel),
+        profileName: getAccountProfile(getChannelProfileId(channel)).name,
+      }))
+      .filter((channel) => channel.login),
   });
   return true;
+}
+
+function normalizeLayoutColumns(value) {
+  const columns = Number(value);
+  return Number.isInteger(columns) && columns >= 0 && columns <= 5 ? columns : 0;
+}
+
+function postLayoutSettings() {
+  window.chrome?.webview?.postMessage({ type: "viewer-layout", columns: String(state.layoutColumns) });
 }
 
 function postAudioSettings() {
@@ -977,6 +1098,154 @@ function postBrowserExtensionAction(action) {
   return true;
 }
 
+function postAccountProfileAction(action, profileId) {
+  if (!window.chrome?.webview?.postMessage) {
+    toast("目前不是 WebView2 程式環境，無法開啟帳號登入視窗。");
+    return false;
+  }
+
+  window.chrome.webview.postMessage({
+    type: "account-profile",
+    action,
+    profileId: normalizeProfileId(profileId),
+    profileName: getAccountProfile(profileId).name,
+  });
+  return true;
+}
+
+function postLiveNotification(channel) {
+  const title = `${channel.display_name || channel.login} 開台了`;
+  const body = channel.stream?.title || `@${channel.login} 目前正在直播。`;
+  if (window.chrome?.webview?.postMessage) {
+    window.chrome.webview.postMessage({
+      type: "live-notification",
+      title,
+      body,
+      login: channel.login,
+    });
+    return true;
+  }
+
+  if ("Notification" in window && Notification.permission === "granted") {
+    new Notification(title, { body });
+    return true;
+  }
+
+  toast(`${title}：${body}`);
+  return false;
+}
+
+function handleHostMessage(event) {
+  const message = typeof event.data === "string" ? safeParseJson(event.data) : (event.data || {});
+  if (message.type === "close-behavior") {
+    if (refs.closeBehaviorSelect) refs.closeBehaviorSelect.value = ["ask", "tray", "exit"].includes(message.value) ? message.value : "ask";
+    return;
+  }
+  if (message.type === "update-status") {
+    if (refs.updateStatus) refs.updateStatus.textContent = message.message || "";
+    if (refs.updateNotes) refs.updateNotes.textContent = message.notes || "";
+    if (refs.checkUpdateButton) refs.checkUpdateButton.disabled = Boolean(message.busy);
+    if (refs.installUpdateButton) {
+      refs.installUpdateButton.disabled = Boolean(message.busy) || !message.available;
+      refs.installUpdateButton.hidden = !message.available;
+      refs.installUpdateButton.textContent = message.version ? `更新至 ${message.version}` : "安裝更新";
+    }
+    return;
+  }
+  if (message.type === "watch-statistics") {
+    state.watchStatistics = Array.isArray(message.rows) ? message.rows : [];
+    if (refs.statisticsError) refs.statisticsError.textContent = message.error || "";
+    renderStatistics();
+    return;
+  }
+  if (message.type === "cache-location-status") {
+    state.cacheLocation = String(message.path || "");
+    state.effectiveCacheLocation = String(message.effectivePath || "");
+    if (refs.cacheLocationInput && document.activeElement !== refs.cacheLocationInput) {
+      refs.cacheLocationInput.value = state.cacheLocation;
+    }
+    renderCacheControls();
+    if (message.message) {
+      toast(String(message.message));
+    }
+  }
+}
+
+function postUpdateSettings() {
+  window.chrome?.webview?.postMessage({ type: "update-settings", enabled: String(state.autoUpdateEnabled) });
+}
+
+function postUpdateAction(action) {
+  if (!window.chrome?.webview?.postMessage) {
+    toast("請在桌面程式中檢查更新。");
+    return;
+  }
+  window.chrome.webview.postMessage({ type: "update-action", action });
+}
+
+function normalizeChatLimit(value) {
+  return Math.min(750, Math.max(100, Math.round(Number(value) / 10) * 10 || 100));
+}
+
+function syncMemory() {
+  const animation = document.querySelector("#animate7tv");
+  if (animation) animation.checked = state.animate7tv;
+  localStorage.setItem("twitchPin.animate7tv", String(state.animate7tv));
+  const toggle = document.querySelector("#multiMemory");
+  const input = document.querySelector("#chatLimit");
+  if (toggle) toggle.checked = state.multiMemory;
+  if (input) {
+    input.value = state.chatLimit;
+    input.disabled = !state.multiMemory;
+  }
+  localStorage.setItem("twitchPin.multiMemory", String(state.multiMemory));
+  localStorage.setItem("twitchPin.chatLimit", String(state.chatLimit));
+  window.chrome?.webview?.postMessage({type: "viewer-memory", animate: String(state.animate7tv), limit: String(state.multiMemory ? state.chatLimit : 0)});
+}
+
+function saveStatisticsSettings() {
+  localStorage.setItem(STORAGE.watchTimeEnabled, String(state.watchTimeEnabled));
+  postStatisticsSettings();
+  renderStatistics();
+}
+
+function postStatisticsSettings() {
+  window.chrome?.webview?.postMessage({ type: "statistics-settings",
+    watchTime: String(state.watchTimeEnabled) });
+}
+
+function formatWatchDuration(value) {
+  const seconds = Math.max(0, Math.floor(Number(value) || 0));
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(part => String(part).padStart(2, "0")).join(":");
+}
+
+function renderStatistics() {
+  if (refs.watchTimeToggle) refs.watchTimeToggle.checked = state.watchTimeEnabled;
+  if (!refs.statisticsList) return;
+  refs.statisticsList.replaceChildren();
+  for (const row of state.watchStatistics) {
+    const item = document.createElement("div");
+    item.className = "statistics-row";
+    const name = document.createElement("strong");
+    name.textContent = `@${row.channel} / ${getAccountProfile(row.profileId).name} / ${row.account || "未識別帳號"}`;
+    const values = document.createElement("span");
+    const fields = [];
+    if (state.watchTimeEnabled) fields.push(`本次 ${formatWatchDuration(row.sessionSeconds)} · 累計 ${formatWatchDuration(row.totalSeconds)}`);
+    values.textContent = fields.join(" / ") || "統計已關閉，紀錄保留";
+    item.append(name, values);
+    refs.statisticsList.append(item);
+  }
+}
+
+function safeParseJson(value) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return {};
+  }
+}
+
 function postCacheAction(action) {
   if (!window.chrome?.webview?.postMessage) {
     toast("目前不是 WebView2 程式環境，無法清除快取。");
@@ -988,6 +1257,20 @@ function postCacheAction(action) {
     action,
   });
   toast("正在清除快取...");
+  return true;
+}
+
+function postCacheLocationAction(action, path) {
+  if (!window.chrome?.webview?.postMessage) {
+    toast("目前不是 WebView2 程式環境，無法更改快取位置。");
+    return false;
+  }
+
+  window.chrome.webview.postMessage({
+    type: "cache-location-action",
+    action,
+    path: String(path || ""),
+  });
   return true;
 }
 
@@ -1017,6 +1300,261 @@ function setNavigationLock(enabled) {
   toast(state.navigationLock ? "已啟用固定台主頁。" : "已停用固定台主頁。");
 }
 
+function setLiveNotificationsEnabled(enabled) {
+  state.liveNotificationsEnabled = Boolean(enabled);
+  localStorage.setItem(STORAGE.liveNotificationsEnabled, String(state.liveNotificationsEnabled));
+  renderNotificationControls();
+  toast(state.liveNotificationsEnabled ? "已開啟選擇性開台通知。" : "已關閉所有開台通知。");
+}
+
+function setIdleCacheCleanupEnabled(enabled) {
+  state.idleCacheCleanupEnabled = Boolean(enabled);
+  localStorage.setItem(STORAGE.idleCacheCleanupEnabled, String(state.idleCacheCleanupEnabled));
+  state.lastUserActivityAt = Date.now();
+  renderCacheControls();
+  toast(state.idleCacheCleanupEnabled ? "已開啟閒置自動清理快取。" : "已關閉閒置自動清理快取。");
+}
+
+function setIdleCacheCleanupDays(value) {
+  state.idleCacheCleanupDays = normalizeIdleCacheCleanupDays(value);
+  localStorage.setItem(STORAGE.idleCacheCleanupDays, String(state.idleCacheCleanupDays));
+  localStorage.removeItem(STORAGE.oldIdleCacheCleanupMinutes);
+  state.lastUserActivityAt = Date.now();
+  renderCacheControls();
+  toast(`閒置清理時間已設為 ${state.idleCacheCleanupDays} 天。`);
+}
+
+function markUserActivity() {
+  state.lastUserActivityAt = Date.now();
+}
+
+function startIdleCacheCleanupTimer() {
+  window.clearInterval(state.idleCacheCleanupTimer);
+  state.idleCacheCleanupTimer = window.setInterval(runIdleCacheCleanupCheck, 60000);
+}
+
+function runIdleCacheCleanupCheck() {
+  if (!state.idleCacheCleanupEnabled) {
+    return;
+  }
+
+  const delayMs = state.idleCacheCleanupDays * 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  if (now - state.lastUserActivityAt < delayMs) {
+    return;
+  }
+  if (state.lastIdleCacheCleanupAt && now - state.lastIdleCacheCleanupAt < delayMs) {
+    return;
+  }
+
+  state.lastIdleCacheCleanupAt = now;
+  postCacheAction("clear-idle");
+}
+
+function setAllChannelNotifications(enabled) {
+  if (!state.trackedChannels.length) {
+    return;
+  }
+
+  for (const channel of state.trackedChannels) {
+    channel.live_notify = Boolean(enabled);
+  }
+  saveTrackedChannels();
+  renderTrackedList();
+  toast(enabled ? "已開啟所有台主的開台通知。" : "已關閉所有台主的開台通知。");
+}
+
+function shouldNotifyChannel(channel) {
+  return state.liveNotificationsEnabled && channel?.live_notify !== false;
+}
+
+function buildTrackedExport() {
+  return {
+    app: "Twitch 追台工具", type: "tracked-channels", schemaVersion: 1,
+    trackedChannels: state.trackedChannels.map(channel => ({
+      login: channel.login, display_name: channel.display_name,
+      profile_id: getChannelProfileId(channel), live_notify: channel.live_notify !== false,
+    })),
+  };
+}
+
+function applyTrackedImport(payload) {
+  const entries = Array.isArray(payload) ? payload : payload?.trackedChannels;
+  if (!Array.isArray(entries)) throw new Error("找不到有效的追蹤清單。");
+  if (entries.length > 10000) throw new Error("單次最多匯入 10,000 個台主。");
+  const known = new Set(state.trackedChannels.map(channel => channel.login));
+  const added = [];
+  let skipped = 0;
+  let fallback = 0;
+  let valid = 0;
+  for (const entry of entries) {
+    const source = typeof entry === "string" ? { login: entry } : entry;
+    if (!source || typeof source.login !== "string" || !/^@?[a-z0-9_]{1,25}$/i.test(source.login.trim())) { skipped++; continue; }
+    valid++;
+    // Only import list fields; never trust saved stream states or unrelated settings.
+    const channel = normalizeStoredChannel({ login: source.login,
+      display_name: source.display_name, profile_id: source.profile_id || source.profileId || state.activeProfileId,
+      live_notify: source.live_notify });
+    if (!channel || known.has(channel.login)) { skipped++; continue; }
+    if (!state.accountProfiles.some(profile => profile.id === channel.profile_id)) {
+      channel.profile_id = state.activeProfileId || DEFAULT_PROFILE_ID;
+      fallback++;
+    }
+    known.add(channel.login);
+    added.push(channel);
+  }
+  if (entries.length && !valid)
+    throw new Error("清單中沒有有效的台主帳號。");
+  if (added.length) {
+    const next = [...state.trackedChannels, ...added];
+    localStorage.setItem(STORAGE.trackedChannels, JSON.stringify(next));
+    state.trackedChannels = next;
+    ensureInitialChannelStates();
+    render();
+    refreshChannelInfo({ silent: true });
+  }
+  return { added: added.length, skipped, fallback };
+}
+
+function importTrackedFile(file) {
+  if (file.size > 2 * 1024 * 1024) { toast("匯入失敗：清單檔案不能超過 2 MB。"); return; }
+  const reader = new FileReader();
+  reader.addEventListener("load", () => {
+    try {
+      const result = applyTrackedImport(JSON.parse(String(reader.result || "").replace(/^\uFEFF/, "")));
+      toast(`已加入 ${result.added} 台，略過重複或無效項目 ${result.skipped} 筆。${result.fallback ? ` ${result.fallback} 台改用目前的登入資料。` : ""}`);
+    } catch (error) { toast(`匯入失敗：${error?.message || "JSON 格式錯誤"}`); }
+  });
+  reader.addEventListener("error", () => toast("匯入失敗：無法讀取清單檔案。"));
+  reader.readAsText(file, "utf-8");
+}
+
+function exportSettings() {
+  const payload = buildSettingsExport();
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  downloadTextFile(`twitch-tracking-settings-${stamp}.json`, JSON.stringify(payload, null, 2));
+  toast("已匯出設定。匯出檔不包含 Twitch Token 或 Client ID。");
+}
+
+function buildSettingsExport() {
+  return {
+    app: "Twitch 追台工具",
+    version: "v1.2.9",
+    exported_at: new Date().toISOString(),
+    trackedChannels: state.trackedChannels.map((channel) => ({
+      id: channel.id,
+      login: channel.login,
+      display_name: channel.display_name,
+      profile_image_url: channel.profile_image_url,
+      description: channel.description || "",
+      profile_id: getChannelProfileId(channel),
+      live_notify: channel.live_notify !== false,
+      added_at: channel.added_at || "",
+    })),
+    accountProfiles: state.accountProfiles.map((profile) => ({
+      id: profile.id,
+      name: profile.name,
+      created_at: profile.created_at || "",
+    })),
+    activeProfileId: state.activeProfileId,
+    animate7tv: state.animate7tv,
+    multiMemory: state.multiMemory, chatLimit: state.chatLimit,
+    watchTimeEnabled: state.watchTimeEnabled,
+    liveNotificationsEnabled: state.liveNotificationsEnabled,
+    idleCacheCleanupEnabled: state.idleCacheCleanupEnabled,
+    idleCacheCleanupDays: state.idleCacheCleanupDays,
+    viewerVolume: state.viewerVolume,
+    viewerMuted: state.viewerMuted,
+    navigationLock: state.navigationLock,
+    layoutColumns: state.layoutColumns,
+    lowPerformanceMode: state.lowPerformanceMode,
+    maxActiveViewers: state.maxActiveViewers,
+  };
+}
+
+function importSettingsFile(file) {
+  const reader = new FileReader();
+  reader.addEventListener("load", () => {
+    try {
+      const payload = JSON.parse(String(reader.result || "{}"));
+      applyImportedSettings(payload);
+    } catch (error) {
+      toast(`匯入失敗：${error?.message || "JSON 格式錯誤"}`);
+    }
+  });
+  reader.addEventListener("error", () => {
+    toast("匯入失敗：無法讀取設定檔。");
+  });
+  reader.readAsText(file, "utf-8");
+}
+
+function applyImportedSettings(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("設定檔格式不正確。");
+  }
+
+  const importedProfiles = Array.isArray(payload.accountProfiles)
+    ? payload.accountProfiles.map(normalizeStoredProfile).filter(Boolean)
+    : state.accountProfiles;
+  state.accountProfiles = ensureDefaultProfile(importedProfiles).filter(uniqueProfileFilter());
+  state.activeProfileId = normalizeProfileId(payload.activeProfileId || state.activeProfileId);
+  ensureValidActiveProfile();
+
+  const importedChannels = Array.isArray(payload.trackedChannels)
+    ? payload.trackedChannels.map(normalizeStoredChannel).filter(Boolean).filter(uniqueChannelFilter())
+    : state.trackedChannels;
+  state.trackedChannels = importedChannels.map((channel) => ({ ...channel, stream: null }));
+
+  state.liveNotificationsEnabled = payload.liveNotificationsEnabled === undefined
+    ? state.liveNotificationsEnabled : payload.liveNotificationsEnabled !== false;
+  state.idleCacheCleanupEnabled = payload.idleCacheCleanupEnabled === undefined ? state.idleCacheCleanupEnabled : Boolean(payload.idleCacheCleanupEnabled);
+  state.idleCacheCleanupDays = normalizeIdleCacheCleanupDays(payload.idleCacheCleanupDays ?? minutesToDays(payload.idleCacheCleanupMinutes) ?? state.idleCacheCleanupDays);
+  state.viewerVolume = normalizeVolume(payload.viewerVolume ?? state.viewerVolume);
+  if (typeof payload.animate7tv === "boolean") state.animate7tv = payload.animate7tv;
+  if (typeof payload.multiMemory === "boolean") state.multiMemory = payload.multiMemory;
+  if (payload.chatLimit !== undefined) state.chatLimit = normalizeChatLimit(payload.chatLimit);
+  syncMemory();
+  state.watchTimeEnabled = payload.watchTimeEnabled === undefined ? state.watchTimeEnabled : payload.watchTimeEnabled !== false;
+  saveStatisticsSettings();
+  state.layoutColumns = normalizeLayoutColumns(payload.layoutColumns ?? state.layoutColumns);
+  localStorage.setItem(STORAGE.layoutColumns, String(state.layoutColumns));
+  postLayoutSettings();
+  state.lowPerformanceMode = payload.lowPerformanceMode === undefined ? state.lowPerformanceMode : payload.lowPerformanceMode === true;
+  state.maxActiveViewers = normalizeViewerLimit(payload.maxActiveViewers ?? state.maxActiveViewers);
+  savePerformanceSettings();
+  state.viewerMuted = payload.viewerMuted === undefined ? state.viewerMuted : Boolean(payload.viewerMuted);
+  state.navigationLock = payload.navigationLock === undefined ? state.navigationLock : Boolean(payload.navigationLock);
+  state.channelStates.clear();
+  ensureInitialChannelStates();
+
+  saveAccountProfiles();
+  saveTrackedChannels();
+  localStorage.setItem(STORAGE.liveNotificationsEnabled, String(state.liveNotificationsEnabled));
+  localStorage.setItem(STORAGE.idleCacheCleanupEnabled, String(state.idleCacheCleanupEnabled));
+  localStorage.setItem(STORAGE.idleCacheCleanupDays, String(state.idleCacheCleanupDays));
+  localStorage.removeItem(STORAGE.oldIdleCacheCleanupMinutes);
+  saveAudioSettings();
+  localStorage.setItem(STORAGE.navigationLock, String(state.navigationLock));
+
+  render();
+  postAudioSettings();
+  postNavigationLockSettings();
+  refreshChannelInfo({ silent: true });
+  toast("已匯入設定。Token、Client ID 與 Twitch 登入狀態維持本機原狀。");
+}
+
+function downloadTextFile(filename, text) {
+  const blob = new Blob([text], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function saveAudioSettings() {
   localStorage.setItem(STORAGE.viewerVolume, String(state.viewerVolume));
   localStorage.setItem(STORAGE.viewerMuted, String(state.viewerMuted));
@@ -1031,491 +1569,14 @@ function isAutoHiddenChannel(channel) {
   return status === "offline" || status === "missing";
 }
 
-function renderEmptyState(visibleCount) {
-  const title = refs.emptyState.querySelector("h3");
-  const body = refs.emptyState.querySelector("p");
-
-  if (!state.trackedChannels.length) {
-    title.textContent = "登入後加入要追的台主";
-    body.textContent = "可以一次加入多個 Twitch 帳號。此工具會用 Twitch 原站頁開啟追蹤台主，不再使用內嵌播放器。";
-    return;
-  }
-
-  if (!visibleCount && state.twitchToken) {
-    title.textContent = "目前沒有直播中的台";
-    body.textContent = "未開台的台主已自動隱藏，但仍保留在左側追蹤清單；下次回報直播中會再顯示。";
-    return;
-  }
-
-  title.textContent = "等待台主資訊";
-  body.textContent = "Token 更新完成後，未開台台主會自動隱藏，直播中的台會顯示在這裡。";
-}
-
-function getGridLayout(count) {
-  if (count <= 1) {
-    return "single";
-  }
-
-  if (count <= 2) {
-    return "dual";
-  }
-
-  if (count <= 4) {
-    return "quad";
-  }
-
-  return "nine";
-}
-
-function createChannelCard(channel) {
-  const card = document.createElement("article");
-  card.className = "stream-card";
-  card.dataset.cardLogin = channel.login;
-  card.dataset.login = channel.login;
-
-  card.innerHTML = `
-    <div class="stream-card-head">
-      <div class="stream-card-identity">
-        <img class="stream-card-avatar" data-field="avatar" alt="">
-        <div>
-          <h3 data-field="name"></h3>
-          <span class="stream-meta" data-field="login"></span>
-        </div>
-      </div>
-      <div class="stream-actions">
-        <span class="badge badge-muted" data-field="status">待機</span>
-        <span class="badge badge-muted" data-field="quality" hidden>低畫質</span>
-        <a class="button button-secondary" data-field="openLink" target="_blank" rel="noreferrer">原站</a>
-        <button class="icon-button icon-button-danger" type="button" data-action="remove" title="移除" aria-label="移除">X</button>
-      </div>
-    </div>
-    <div class="original-shell">
-      <div>
-        <span class="badge badge-online">非內嵌</span>
-        <h4 data-field="title">Twitch 原站模式</h4>
-        <div class="stream-facts">
-          <span data-field="game">分類：未查詢</span>
-          <span data-field="viewers">觀眾：未查詢</span>
-          <span data-field="started">狀態來源：原站</span>
-        </div>
-        <p data-field="note">此工具不在 localhost 內嵌 Twitch。請用原站九宮格開啟 twitch.tv 頁面，讓忠誠點以原站登入狀態累積。</p>
-      </div>
-      <div class="original-actions">
-        <a class="button button-primary" data-field="openBigLink" target="_blank" rel="noreferrer">開啟原站</a>
-      </div>
-    </div>
-  `;
-
-  return card;
-}
-
-function updateChannelCard(card, channel) {
-  const statusInfo = getStatusInfo(channel.login);
-  const displayName = channel.display_name || channel.login;
-  const stream = channel.stream || null;
-
-  setText(card, "name", displayName);
-  setText(card, "login", `@${channel.login}`);
-  setText(card, "status", statusInfo.shortLabel);
-  setText(card, "title", stream?.title || statusInfo.title);
-  setText(card, "game", stream?.game_name ? `分類：${stream.game_name}` : "分類：未查詢");
-  setText(card, "viewers", stream ? `觀眾：${formatNumber(stream.viewer_count)}` : "觀眾：未查詢");
-  setText(card, "started", stream?.started_at ? `開台：${formatStartedAt(stream.started_at)}` : statusInfo.source);
-  setText(card, "note", statusInfo.note);
-
-  const avatar = card.querySelector('[data-field="avatar"]');
-  avatar.src = channel.profile_image_url || makeAvatarDataUrl(channel.login);
-  avatar.alt = displayName;
-
-  const badge = card.querySelector('[data-field="status"]');
-  badge.className = `badge ${statusInfo.badgeClass}`;
-
-  const qualityBadge = card.querySelector('[data-field="quality"]');
-  qualityBadge.hidden = !state.lowQuality;
-
-  const openLink = card.querySelector('[data-field="openLink"]');
-  openLink.href = `https://www.twitch.tv/${channel.login}`;
-
-  const openBigLink = card.querySelector('[data-field="openBigLink"]');
-  openBigLink.href = `https://www.twitch.tv/${channel.login}`;
-
-  const offlineOverlay = card.querySelector('[data-role="offline"]');
-  if (offlineOverlay) {
-    offlineOverlay.hidden = !statusInfo.overlay;
-  }
-  if (offlineOverlay && statusInfo.overlay) {
-    setText(card, "overlayBadge", statusInfo.overlayBadge);
-    setText(card, "overlayTitle", statusInfo.overlayTitle);
-    setText(card, "overlayText", statusInfo.overlayText);
-    const overlayBadge = card.querySelector('[data-field="overlayBadge"]');
-    overlayBadge.className = `badge ${statusInfo.badgeClass}`;
-  }
-}
-
-function startPlaybackKeepalive() {
-  if (state.playbackKeepaliveTimer) {
-    return;
-  }
-
-  state.playbackKeepaliveTimer = window.setInterval(keepPlaybackActive, PLAYBACK_KEEPALIVE_MS);
-}
-
-function startPlayerVisibilityObserver() {
-  if (!("IntersectionObserver" in window) || state.playerVisibilityObserver) {
-    return;
-  }
-
-  state.playerVisibilityObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      const login = entry.target.closest("[data-card-login]")?.dataset.cardLogin;
-      if (!login) {
-        continue;
-      }
-
-      if (entry.isIntersecting) {
-        removeOffscreenPlayer(login);
-        configurePlayerPlayback(login, true);
-      } else {
-        addOffscreenPlayer(login);
-      }
-    }
-  }, { threshold: [0, 0.1, 0.5, 1] });
-}
-
-function observeCardPlayback(card) {
-  if (!state.playerVisibilityObserver || card.dataset.playbackObserved === "true") {
-    return;
-  }
-
-  const shell = card.querySelector(".player-shell");
-  if (!shell) {
-    return;
-  }
-
-  state.playerVisibilityObserver.observe(shell);
-  card.dataset.playbackObserved = "true";
-}
-
-function unobserveCardPlayback(card) {
-  const login = card.dataset.cardLogin;
-  const shell = card.querySelector(".player-shell");
-  if (shell && state.playerVisibilityObserver) {
-    state.playerVisibilityObserver.unobserve(shell);
-  }
-  if (login) {
-    removeOffscreenPlayer(login);
-  }
-  card.dataset.playbackObserved = "";
-}
-
-function schedulePlaybackResume() {
-  if (!state.trackedChannels.length) {
-    return;
-  }
-
-  if (!state.playbackResumeFrame) {
-    state.playbackResumeFrame = window.requestAnimationFrame(() => {
-      state.playbackResumeFrame = 0;
-      updateAllPlayerVisibility();
-      keepPlaybackActiveWithRetry();
-    });
-  }
-
-  window.clearTimeout(state.playbackResumeTimer);
-  state.playbackResumeTimer = window.setTimeout(() => {
-    updateAllPlayerVisibility();
-    keepPlaybackActiveWithRetry();
-  }, PLAYBACK_SCROLL_SETTLE_MS);
-}
-
-function updateAllPlayerVisibility() {
-  if (!refs.streamGrid) {
-    return;
-  }
-
-  for (const card of refs.streamGrid.querySelectorAll("[data-card-login]")) {
-    updateCardPlaybackVisibility(card);
-  }
-}
-
-function updateCardPlaybackVisibility(card) {
-  const login = card.dataset.cardLogin;
-  const shell = card.querySelector(".player-shell");
-  if (!login || !shell) {
-    return;
-  }
-
-  if (isElementInViewport(shell)) {
-    removeOffscreenPlayer(login);
-  } else {
-    addOffscreenPlayer(login);
-  }
-}
-
-function isElementInViewport(element) {
-  const rect = element.getBoundingClientRect();
-  const width = window.innerWidth || document.documentElement.clientWidth || 0;
-  const height = window.innerHeight || document.documentElement.clientHeight || 0;
-  return rect.bottom > 0 && rect.right > 0 && rect.top < height && rect.left < width;
-}
-
-function addOffscreenPlayer(login) {
-  if (!state.trackedChannels.some((channel) => channel.login === login)) {
-    return;
-  }
-
-  state.offscreenPlayerLogins.add(login);
-  syncOffscreenPlaybackKeepalive();
-}
-
-function removeOffscreenPlayer(login) {
-  state.offscreenPlayerLogins.delete(login);
-  syncOffscreenPlaybackKeepalive();
-}
-
-function clearOffscreenPlayers() {
-  state.offscreenPlayerLogins.clear();
-  syncOffscreenPlaybackKeepalive();
-}
-
-function syncOffscreenPlaybackKeepalive() {
-  if (state.offscreenPlayerLogins.size) {
-    startOffscreenPlaybackKeepalive();
-  } else {
-    stopOffscreenPlaybackKeepalive();
-  }
-}
-
-function startOffscreenPlaybackKeepalive() {
-  if (state.offscreenPlaybackKeepaliveTimer) {
-    return;
-  }
-
-  keepOffscreenPlaybackActive();
-  state.offscreenPlaybackKeepaliveTimer = window.setInterval(keepOffscreenPlaybackActive, OFFSCREEN_PLAYBACK_KEEPALIVE_MS);
-}
-
-function stopOffscreenPlaybackKeepalive() {
-  if (!state.offscreenPlaybackKeepaliveTimer) {
-    return;
-  }
-
-  window.clearInterval(state.offscreenPlaybackKeepaliveTimer);
-  state.offscreenPlaybackKeepaliveTimer = 0;
-}
-
-function keepOffscreenPlaybackActive() {
-  const activeLogins = new Set(state.trackedChannels.map((channel) => channel.login));
-  for (const login of Array.from(state.offscreenPlayerLogins)) {
-    if (!activeLogins.has(login) || !state.players.has(login)) {
-      removeOffscreenPlayer(login);
-      continue;
-    }
-
-    configurePlayerPlayback(login, false, 0, true);
-  }
-}
-
-function keepPlaybackActive() {
-  for (const channel of state.trackedChannels) {
-    configurePlayerPlayback(channel.login);
-  }
-}
-
-function keepPlaybackActiveWithRetry() {
-  for (const channel of state.trackedChannels) {
-    configurePlayerPlayback(channel.login, true);
-  }
-}
-
-function configurePlayerPlayback(login, retry = false, attempt = 0, forcePlay = false) {
-  const player = state.players.get(login);
-  if (!player) {
-    return;
-  }
-
-  setPlayerDefaultVolume(player);
-  resumePlayer(player, forcePlay);
-
-  if (retry && attempt < 6) {
-    window.setTimeout(() => {
-      if (state.players.get(login) === player) {
-        configurePlayerPlayback(login, true, attempt + 1, forcePlay);
-      }
-    }, 1000);
-  }
-}
-
-function setPlayerDefaultVolume(player) {
-  // Program volume is handled by the Windows audio session in the native host.
-  void player;
-}
-
-function resumePlayer(player, forcePlay = false) {
-  if (typeof player.play !== "function") {
-    return;
-  }
-
-  let shouldPlay = true;
-  if (!forcePlay && typeof player.isPaused === "function") {
-    try {
-      shouldPlay = player.isPaused();
-    } catch {
-      shouldPlay = true;
-    }
-  }
-
-  if (!shouldPlay) {
-    return;
-  }
-
-  try {
-    player.play();
-  } catch {
-    // Browser autoplay policy may require the app window to be clicked once.
-  }
-}
-
-function applyQualityToAllPlayers() {
-  for (const channel of state.trackedChannels) {
-    applyQualityToPlayer(channel.login);
-  }
-}
-
-function applyQualityToPlayer(login, attempt = 0) {
-  const player = state.players.get(login);
-  if (!player || typeof player.setQuality !== "function") {
-    return;
-  }
-
-  let qualities = [];
-  if (typeof player.getQualities === "function") {
-    try {
-      qualities = player.getQualities() || [];
-    } catch {
-      qualities = [];
-    }
-  }
-
-  const target = state.lowQuality ? chooseLowestQuality(qualities) : chooseAutoQuality(qualities);
-  if (!target && attempt < 8) {
-    window.setTimeout(() => applyQualityToPlayer(login, attempt + 1), 1000);
-    return;
-  }
-
-  if (!target) {
-    return;
-  }
-
-  try {
-    player.setQuality(target);
-  } catch {
-    if (attempt < 8) {
-      window.setTimeout(() => applyQualityToPlayer(login, attempt + 1), 1000);
-    }
-  }
-}
-
-function chooseLowestQuality(qualities) {
-  const options = qualities
-    .map(normalizeQuality)
-    .filter((quality) => quality.value && quality.value !== "auto" && !quality.isAudioOnly);
-
-  if (!options.length) {
-    return "";
-  }
-
-  options.sort((a, b) => {
-    if (a.pixels !== b.pixels) {
-      return a.pixels - b.pixels;
-    }
-    return a.fps - b.fps;
-  });
-
-  return options[0].value;
-}
-
-function chooseAutoQuality(qualities) {
-  const auto = qualities
-    .map(normalizeQuality)
-    .find((quality) => quality.value === "auto");
-  return auto?.value || "auto";
-}
-
-function normalizeQuality(quality) {
-  const value = String(quality?.group || quality?.name || quality || "").trim();
-  const label = String(quality?.name || quality?.group || quality || "").trim();
-  const text = `${value} ${label}`.toLowerCase();
-  const pixelsMatch = text.match(/(\d{3,4})p/);
-  const fpsMatch = text.match(/(\d{2,3})fps|p(\d{2,3})/);
-
-  return {
-    value,
-    pixels: pixelsMatch ? Number(pixelsMatch[1]) : Number.MAX_SAFE_INTEGER,
-    fps: fpsMatch ? Number(fpsMatch[1] || fpsMatch[2]) : 0,
-    isAudioOnly: text.includes("audio")
-  };
-}
-
-function destroyPlayer(login) {
-  state.players.delete(login);
-  const card = refs.streamGrid?.querySelector(`[data-card-login="${cssEscape(login)}"]`);
-  const mount = card?.querySelector(".player-mount");
-  if (mount) {
-    mount.innerHTML = "";
-  }
-}
-
 function getStatusInfo(login) {
   const status = state.channelStates.get(login) || "unknown";
   const labels = {
-    online: {
-      shortLabel: "直播中",
-      badgeClass: "badge-online",
-      title: "直播中",
-      source: "狀態來源：Token",
-      note: "Token 回報直播中。播放和忠誠點仍請使用 Twitch 原站頁。"
-    },
-    offline: {
-      shortLabel: "離線",
-      badgeClass: "badge-offline",
-      title: "目前離線",
-      source: "狀態來源：Token",
-      note: "Token 回報目前沒有直播。原站九宮格仍會保留台頁，等下一次開台。",
-      overlay: true,
-      overlayBadge: "Token 回報離線",
-      overlayTitle: "台主目前離線或無法播放",
-      overlayText: "Token 只負責資訊；實際觀看請以 Twitch 原站頁為準。"
-    },
-    missing: {
-      shortLabel: "查無",
-      badgeClass: "badge-error",
-      title: "查無此台主",
-      source: "狀態來源：Token",
-      note: "Twitch API 找不到這個登入名稱，請確認帳號拼字。",
-      overlay: true,
-      overlayBadge: "查無台主",
-      overlayTitle: "Twitch API 找不到此帳號",
-      overlayText: "請確認 channel 名稱或 Twitch 原站網址。"
-    },
-    error: {
-      shortLabel: "錯誤",
-      badgeClass: "badge-error",
-      title: "資訊更新失敗",
-      source: "狀態來源：Token",
-      note: "Token 或 Twitch API 連線失敗，請檢查 Token 是否有效。",
-      overlay: true,
-      overlayBadge: "資訊失敗",
-      overlayTitle: "台主資訊更新失敗",
-      overlayText: "請檢查 Token 或稍後再試。"
-    },
-    unknown: {
-      shortLabel: "原站",
-      badgeClass: "badge-muted",
-      title: "Twitch 原站模式",
-      source: "狀態來源：未查詢",
-      note: "不使用內嵌播放器。請用原站九宮格開啟 twitch.tv 頁面監看與累積忠誠點。"
-    }
+    online: { shortLabel: "直播中", badgeClass: "badge-online" },
+    offline: { shortLabel: "離線", badgeClass: "badge-offline" },
+    missing: { shortLabel: "查無", badgeClass: "badge-error" },
+    error: { shortLabel: "錯誤", badgeClass: "badge-error" },
+    unknown: { shortLabel: "原站", badgeClass: "badge-muted" }
   };
 
   return labels[status] || labels.unknown;
@@ -1524,114 +1585,9 @@ function getStatusInfo(login) {
 function ensureInitialChannelStates() {
   for (const channel of state.trackedChannels) {
     if (!state.channelStates.has(channel.login)) {
-      state.channelStates.set(channel.login, channel.stream ? "online" : "unknown");
+      state.channelStates.set(channel.login, "unknown");
     }
   }
-}
-
-function isChannelKnownOnline(login) {
-  return state.channelStates.get(login) === "online";
-}
-
-function openClaimChannel() {
-  const channel = getClaimChannel();
-  if (!channel) {
-    toast("請先加入至少一個追蹤台主。");
-    return;
-  }
-
-  window.open(`https://www.twitch.tv/${channel.login}`, "_blank", "noreferrer");
-}
-
-function openPointAccumulationMode() {
-  if (!state.trackedChannels.length) {
-    toast("請先加入至少一個追蹤台主。");
-    return;
-  }
-
-  openOriginalGrid(state.trackedChannels, "已用 Twitch 原站頁開啟九宮格。未開台台主會自動隱藏；請確認原站已登入並保持播放。");
-}
-
-function openOriginalGrid(channels = state.trackedChannels, successMessage = "已開啟 Twitch 原站九宮格。") {
-  const visibleChannels = getVisibleChannels(channels);
-  if (!channels.length) {
-    toast("請先加入至少一個追蹤台主。");
-    return;
-  }
-
-  if (!visibleChannels.length) {
-    toast(state.twitchToken ? "目前沒有直播中的台；未開台台主已自動隱藏。" : "目前沒有可開啟的台主。");
-    return;
-  }
-
-  const hiddenCount = channels.length - visibleChannels.length;
-  const logins = visibleChannels.map((channel) => channel.login).join(",");
-  let message = visibleChannels.length > 9 ? `${successMessage} 已載入 ${visibleChannels.length} 台，可在主視窗往下捲動。` : successMessage;
-  if (hiddenCount > 0) {
-    message += ` 已隱藏 ${hiddenCount} 台未開台。`;
-  }
-
-  if (postViewerChannels(visibleChannels)) {
-    toast(`${message} 已顯示在主視窗右側。`);
-    return;
-  }
-
-  fetch(`/open-original-grid?channels=${encodeURIComponent(logins)}`)
-    .then((response) => {
-      if (!response.ok) {
-        throw new Error("open-original-grid failed");
-      }
-      toast(message);
-    })
-    .catch(() => {
-      openChannels(visibleChannels, `${message} 若未自動排列，請手動排列 Twitch 原站視窗。`);
-    });
-}
-
-function openAllTrackedChannels() {
-  if (!state.trackedChannels.length) {
-    toast("請先加入至少一個追蹤台主。");
-    return;
-  }
-
-  openChannels(state.trackedChannels, "已開啟全部 Twitch 原站頁。");
-}
-
-function openLiveTrackedChannels() {
-  if (!state.trackedChannels.length) {
-    toast("請先加入至少一個追蹤台主。");
-    return;
-  }
-
-  const liveChannels = state.trackedChannels.filter((channel) => state.channelStates.get(channel.login) === "online");
-  if (!liveChannels.length) {
-    toast(state.twitchToken ? "目前沒有 Token 回報直播中的台。" : "尚未設定 Token，無法判斷哪些台正在直播。");
-    return;
-  }
-
-  openOriginalGrid(liveChannels, "已用 Twitch 原站頁開啟直播中台主。");
-}
-
-function openChannels(channels, successMessage) {
-  let blocked = 0;
-  for (const channel of channels) {
-    const handle = window.open(`https://www.twitch.tv/${channel.login}`, "_blank", "noreferrer");
-    if (!handle) {
-      blocked++;
-    }
-  }
-
-  if (blocked) {
-    toast("瀏覽器阻擋了部分 Twitch 原站頁。請允許此工具開啟彈出視窗後再試，否則忠誠點頁可能沒開完整。");
-  } else {
-    toast(successMessage);
-  }
-}
-
-function getClaimChannel() {
-  return state.trackedChannels.find((channel) => state.channelStates.get(channel.login) === "online")
-    || state.trackedChannels[0]
-    || null;
 }
 
 function parseChannelInput(input) {
@@ -1667,6 +1623,44 @@ function loadViewerVolume() {
   return normalizeVolume(localStorage.getItem(STORAGE.viewerVolume) ?? DEFAULT_VOLUME);
 }
 
+function loadIdleCacheCleanupDays() {
+  const storedDays = localStorage.getItem(STORAGE.idleCacheCleanupDays);
+  if (storedDays !== null) {
+    return normalizeIdleCacheCleanupDays(storedDays);
+  }
+
+  const migratedDays = minutesToDays(localStorage.getItem(STORAGE.oldIdleCacheCleanupMinutes));
+  if (migratedDays !== null) {
+    localStorage.setItem(STORAGE.idleCacheCleanupDays, String(migratedDays));
+    localStorage.removeItem(STORAGE.oldIdleCacheCleanupMinutes);
+    return migratedDays;
+  }
+
+  return 7;
+}
+
+function normalizeIdleCacheCleanupDays(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) {
+    return 7;
+  }
+
+  return Math.min(365, Math.max(1, Math.round(number)));
+}
+
+function minutesToDays(value) {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+
+  const number = Number(value);
+  if (!Number.isFinite(number)) {
+    return null;
+  }
+
+  return normalizeIdleCacheCleanupDays(Math.ceil(number / 1440));
+}
+
 function normalizeVolume(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) {
@@ -1674,6 +1668,92 @@ function normalizeVolume(value) {
   }
 
   return Math.min(1, Math.max(0, number));
+}
+
+function ensureValidActiveProfile() {
+  if (!state.accountProfiles.some((profile) => profile.id === state.activeProfileId)) {
+    state.activeProfileId = DEFAULT_PROFILE_ID;
+    saveAccountProfiles();
+  }
+}
+
+function getAccountProfile(profileId) {
+  const id = normalizeProfileId(profileId);
+  return state.accountProfiles.find((profile) => profile.id === id)
+    || state.accountProfiles[0]
+    || { id: DEFAULT_PROFILE_ID, name: "預設帳號" };
+}
+
+function getChannelProfileId(channel) {
+  const id = normalizeProfileId(channel?.profile_id || channel?.profileId || DEFAULT_PROFILE_ID);
+  return state.accountProfiles.some((profile) => profile.id === id) ? id : DEFAULT_PROFILE_ID;
+}
+
+function loadAccountProfiles() {
+  const stored = readJson(STORAGE.accountProfiles);
+  const profiles = Array.isArray(stored)
+    ? stored.map(normalizeStoredProfile).filter(Boolean)
+    : [];
+
+  return ensureDefaultProfile(profiles).filter(uniqueProfileFilter());
+}
+
+function ensureDefaultProfile(profiles) {
+  const nextProfiles = Array.isArray(profiles) ? [...profiles] : [];
+
+  if (!nextProfiles.some((profile) => profile.id === DEFAULT_PROFILE_ID)) {
+    nextProfiles.unshift({
+      id: DEFAULT_PROFILE_ID,
+      name: "預設帳號",
+      created_at: new Date().toISOString(),
+    });
+  }
+
+  return nextProfiles;
+}
+
+function normalizeStoredProfile(profile) {
+  const id = normalizeProfileId(profile?.id);
+  const name = normalizeProfileName(profile?.name);
+  if (!id || !name) {
+    return null;
+  }
+
+  return {
+    id,
+    name,
+    created_at: profile.created_at || new Date().toISOString(),
+  };
+}
+
+function saveAccountProfiles() {
+  localStorage.setItem(STORAGE.accountProfiles, JSON.stringify(state.accountProfiles));
+  localStorage.setItem(STORAGE.activeProfileId, state.activeProfileId || DEFAULT_PROFILE_ID);
+}
+
+function normalizeProfileName(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").slice(0, 32);
+}
+
+function normalizeProfileId(value) {
+  const id = String(value || DEFAULT_PROFILE_ID)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return id || DEFAULT_PROFILE_ID;
+}
+
+function uniqueProfileFilter() {
+  const seen = new Set();
+  return (profile) => {
+    if (seen.has(profile.id)) {
+      return false;
+    }
+    seen.add(profile.id);
+    return true;
+  };
 }
 
 function loadTrackedChannels() {
@@ -1696,6 +1776,8 @@ function loadTrackedChannels() {
     login: oldLogin.toLowerCase(),
     display_name: oldUser?.display_name || oldLogin,
     profile_image_url: oldUser?.profile_image_url || "",
+    profile_id: DEFAULT_PROFILE_ID,
+    live_notify: true,
     added_at: new Date().toISOString()
   }];
 }
@@ -1713,6 +1795,8 @@ function normalizeStoredChannel(channel) {
     profile_image_url: String(channel.profile_image_url || ""),
     description: String(channel.description || ""),
     stream: normalizeStoredStream(channel.stream),
+    profile_id: normalizeProfileId(channel.profile_id || channel.profileId || DEFAULT_PROFILE_ID),
+    live_notify: channel.live_notify !== false,
     added_at: channel.added_at || new Date().toISOString()
   };
 }
@@ -1754,44 +1838,6 @@ function readJson(key) {
   } catch {
     return null;
   }
-}
-
-function setText(scope, field, text) {
-  const node = scope.querySelector(`[data-field="${field}"]`);
-  if (node) {
-    node.textContent = text;
-  }
-}
-
-function formatNumber(value) {
-  return new Intl.NumberFormat("zh-Hant").format(Number(value || 0));
-}
-
-function formatStartedAt(value) {
-  const started = new Date(value);
-  if (Number.isNaN(started.getTime())) {
-    return "未知";
-  }
-
-  const minutes = Math.max(0, Math.floor((Date.now() - started.getTime()) / 60000));
-  if (minutes < 60) {
-    return `${minutes} 分鐘前`;
-  }
-
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `${hours} 小時 ${rest} 分鐘前` : `${hours} 小時前`;
-}
-
-function safeId(value) {
-  return String(value).replace(/[^a-z0-9_-]/gi, "-");
-}
-
-function cssEscape(value) {
-  if (window.CSS?.escape) {
-    return window.CSS.escape(value);
-  }
-  return String(value).replace(/"/g, '\\"');
 }
 
 function makeAvatarDataUrl(login) {
