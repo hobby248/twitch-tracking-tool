@@ -22,7 +22,7 @@ namespace TwitchPinLauncher
     internal static class Program
     {
         internal const string AppName = "Twitch 追台工具";
-        internal const string AppVersion = "v1.5.0";
+        internal const string AppVersion = "v1.5.1";
         internal const string AppDisplayName = AppName + " " + AppVersion;
         private const string MutexName = "TwitchPinLauncher.SingleInstance";
         private static SynchronizationContext uiContext;
@@ -464,6 +464,9 @@ namespace TwitchPinLauncher
         private int idleGeneration;
         private bool settingsIdle;
         private bool collectingStatistics;
+        private readonly RecoveryGate recovery = new RecoveryGate();
+        private string sampleScript;
+        private string healthOnlyScript;
         private bool watchTimeEnabled = true;
         private int statisticsGeneration;
         private int statisticsSaveTicks;
@@ -533,6 +536,8 @@ namespace TwitchPinLauncher
                 statisticsScript = reader.ReadToEnd();
             using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("playback-health.js")))
                 healthScript = reader.ReadToEnd();
+            sampleScript = "({health:" + healthScript + ",stats:" + statisticsScript + "})";
+            healthOnlyScript = "({health:" + healthScript + ",stats:null})";
             using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("viewer-memory.js")))
                 memoryScript = reader.ReadToEnd();
             statisticsTimer = new System.Windows.Forms.Timer { Interval = 5000 };
@@ -758,7 +763,11 @@ namespace TwitchPinLauncher
             {
                 ViewerTile tile;
                 if (viewerTiles.TryGetValue(MatchJsonString(json, "login"), out tile)
-                    && tile.ProfileId == MatchJsonString(json, "profileId")) ReloadChannel(tile, true);
+                    && tile.ProfileId == MatchJsonString(json, "profileId"))
+                {
+                    if (tile.RendererLost) RebuildViewer(tile);
+                    else ReloadChannel(tile, true);
+                }
                 return;
             }
             if (MatchJsonString(json, "type") == "close-behavior")
@@ -873,6 +882,8 @@ namespace TwitchPinLauncher
                 programVolume = audioVolume;
                 programMuted = audioMuted;
                 ApplyProgramAudioSettings();
+                foreach (var tile in viewerTiles.Values)
+                    if (tile.Initialized && !tile.RendererLost) ScheduleTileAudioSettings(tile);
                 return;
             }
 
@@ -1166,6 +1177,7 @@ namespace TwitchPinLauncher
                     {
                         var oldTile = viewerTiles[login];
                         viewerTiles.Remove(login);
+                        recovery.Remove(login);
                         oldTile.Container.Dispose();
                     }
                 }
@@ -1201,6 +1213,7 @@ namespace TwitchPinLauncher
                     if (viewerTiles.TryGetValue(channel.Login, out tile) && !String.Equals(tile.ProfileId, channel.ProfileId, StringComparison.OrdinalIgnoreCase))
                     {
                         viewerTiles.Remove(channel.Login);
+                        recovery.Remove(channel.Login);
                         tile.Container.Dispose();
                         tile = null;
                     }
@@ -1209,6 +1222,9 @@ namespace TwitchPinLauncher
                     {
                         tile = CreateViewerTile(channel);
                         viewerTiles[channel.Login] = tile;
+                    }
+                    if (!tile.Initialized)
+                    {
                         var newIndex = viewerGrid.Controls.Count;
                         viewerGrid.Controls.Add(tile.Container, newIndex % viewerGrid.ColumnCount, newIndex / viewerGrid.ColumnCount);
                         loading.Add(InitializeViewerAsync(tile, channel));
@@ -1283,11 +1299,12 @@ namespace TwitchPinLauncher
             tile.View.CoreWebView2.ProcessFailed += delegate(object sender, CoreWebView2ProcessFailedEventArgs e)
             {
                 if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
-                    tile.NavigationFailed = true;
+                    tile.RendererLost = true;
             };
             tile.View.CoreWebView2.NavigationCompleted += delegate(object sender, CoreWebView2NavigationCompletedEventArgs args)
             {
-                tile.NavigationFailed = !args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled;
+                if (args.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+                tile.NavigationFailed = !args.IsSuccess;
                 if (tile.NavigationFailed) return;
                 ApplyMemoryPolicy(tile);
                 ScheduleTileAudioSettings(tile);
@@ -1312,9 +1329,9 @@ namespace TwitchPinLauncher
             try
             {
                 core.Navigate(target);
-                var finished = await Task.WhenAny(completed.Task, Task.Delay(20000));
+                // Release this batch slot without stopping a partially loaded live player.
+                await Task.WhenAny(completed.Task, Task.Delay(20000));
                 if (IsDisposed || Disposing || view.IsDisposed) return;
-                if (finished != completed.Task) core.Stop();
                 // Let the current page settle before starting another channel.
                 await Task.Yield();
             }
@@ -1453,7 +1470,7 @@ namespace TwitchPinLauncher
 
         private async void ApplyMemoryPolicy(ViewerTile tile)
         {
-            if (tile.View.IsDisposed || tile.View.CoreWebView2 == null) return;
+            if (tile.RendererLost || tile.View.IsDisposed || tile.View.CoreWebView2 == null) return;
             int limit = viewerTiles.Count > 1 ? chatLimit : 0;
             bool reduce = limit > 0 && !String.Equals(focusedChannel, tile.Login, StringComparison.OrdinalIgnoreCase);
             try
@@ -1466,7 +1483,13 @@ namespace TwitchPinLauncher
             if (!IsStatisticsPage(tile)) return;
             try
             {
-                await tile.View.CoreWebView2.ExecuteScriptAsync(memoryScript + "(" + limit + "," + (reduce ? "true" : "false") + "," + (animate7tv ? "true" : "false") + ")");
+                var key = limit + "," + (reduce ? "true" : "false") + "," + (animate7tv ? "true" : "false");
+                if (tile.PolicyKey != key)
+                {
+                    tile.PolicyKey = key;
+                    tile.PolicyScript = memoryScript + "(" + key + ")";
+                }
+                await tile.View.CoreWebView2.ExecuteScriptAsync(tile.PolicyScript);
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
@@ -1484,8 +1507,10 @@ namespace TwitchPinLauncher
                 var tasks = new List<Task>();
                 foreach (var tile in new List<ViewerTile>(viewerTiles.Values))
                 {
+                    if (!tile.Initialized || tile.RendererLost) continue;
                     ApplyMemoryPolicy(tile);
-                    tasks.Add(ApplyTileAudioSettingsAsync(tile));
+                    if (!programMuted && programVolume > 0 && !tile.Muted && tile.Volume > 0)
+                        tasks.Add(ApplyTileAudioSettingsAsync(tile));
                 }
                 await Task.WhenAll(tasks);
 
@@ -1506,12 +1531,35 @@ namespace TwitchPinLauncher
                 && String.Equals(uri.AbsolutePath.Trim('/'), tile.Login, StringComparison.OrdinalIgnoreCase);
         }
 
+        private void RebuildViewer(ViewerTile tile)
+        {
+            if (viewerUpdateRunning || IsDisposed || Disposing || !ShouldDisplayChannel(tile.Login)) return;
+            ViewerTile current;
+            if (!viewerTiles.TryGetValue(tile.Login, out current) || current != tile) return;
+            var channels = requestedViewerChannels ?? activeViewerChannels;
+            var channel = channels.Find(c => c.Login == tile.Login && c.ProfileId == tile.ProfileId);
+            if (channel == null) return;
+            var replacement = CreateViewerTile(channel);
+            replacement.Health = tile.Health;
+            replacement.Health.Reloaded(DateTime.UtcNow, false);
+            replacement.Health.Rebuilds++;
+            replacement.VolumeSlider.Value = tile.VolumeSlider.Value;
+            replacement.Volume = tile.Volume;
+            replacement.Muted = tile.Muted;
+            replacement.MuteButton.Text = tile.MuteButton.Text;
+            replacement.VolumeLabel.Text = tile.VolumeLabel.Text;
+            viewerTiles[tile.Login] = replacement;
+            tile.Container.Dispose();
+            RefreshViewerGridLayout();
+        }
+
         private void ReloadChannel(ViewerTile tile, bool manual)
         {
             if (!tile.Initialized || tile.View.IsDisposed || tile.View.CoreWebView2 == null) return;
             try
             {
                 tile.Health.Reloaded(DateTime.UtcNow, manual);
+                recovery.Remove(tile.Login);
                 tile.StatisticsPrimed = false;
                 tile.View.CoreWebView2.Navigate("https://www.twitch.tv/" + tile.Login);
             }
@@ -1527,7 +1575,7 @@ namespace TwitchPinLauncher
             {
                 var tasks = new List<Task>();
                 var online = System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
-                var script = "({health:" + healthScript + ",stats:" + (watchTimeEnabled ? statisticsScript : "null") + "})";
+                var script = watchTimeEnabled ? sampleScript : healthOnlyScript;
                 foreach (var tile in new List<ViewerTile>(viewerTiles.Values))
                     if (tile.Initialized) tasks.Add(SampleViewerAsync(tile, generation, script, online));
                 await Task.WhenAll(tasks);
@@ -1542,10 +1590,16 @@ namespace TwitchPinLauncher
         {
             try
             {
-                if (!tile.NavigationFailed && !IsStatisticsPage(tile)) { tile.StatisticsPrimed = false; return; }
+                if (!tile.RendererLost && !tile.NavigationFailed && !IsStatisticsPage(tile))
+                {
+                    recovery.Remove(tile.Login);
+                    tile.StatisticsPrimed = false;
+                    return;
+                }
                 var navigation = tile.Navigation;
                 Dictionary<string, object> envelope = null;
-                if (!tile.NavigationFailed && (tile.PendingSample == null || tile.PendingSample.IsCompleted))
+                // NavigationCompleted can report failure even though the channel is already playing.
+                if (!tile.RendererLost && IsStatisticsPage(tile) && (tile.PendingSample == null || tile.PendingSample.IsCompleted))
                 {
                     try
                     {
@@ -1558,17 +1612,25 @@ namespace TwitchPinLauncher
                 ViewerTile current;
                 if (IsDisposed || Disposing || generation != statisticsGeneration ||
                     !viewerTiles.TryGetValue(tile.Login, out current) || current != tile || navigation != tile.Navigation ||
-                    (!tile.NavigationFailed && !IsStatisticsPage(tile))) return;
+                    (!tile.RendererLost && !tile.NavigationFailed && !IsStatisticsPage(tile))) return;
                 var health = envelope == null ? null : envelope["health"] as Dictionary<string, object>;
                 var state = health == null ? "error" : (string)health["state"];
+                if (health != null && PlaybackHealth.Protected(state)) tile.NavigationFailed = false;
                 var auth = health == null ? "unknown" : (string)health["auth"];
                 var points = health == null ? "" : (string)health["points"];
                 if (!online) state = "offline";
-                var action = tile.Health.Observe(DateTime.UtcNow, state, auth);
-                if (online && tile.NavigationFailed && action == "retry" && tile.Health.Reloads == 0)
-                    action = "reload";
-                if (tile.Health.WarnLogin)
-                    Program.ShowNotification("Twitch 網站未登入", tile.Login + " 請登入網站，確認忠誠點與連續觀看資格。");
+                var sampledAt = DateTime.UtcNow;
+                var action = tile.Health.Observe(sampledAt, state, auth);
+                if (online && tile.RendererLost) action = "rebuild";
+                if (action == "reload" && tile.Health.RepeatedFailure) action = "rebuild";
+                if (tile.Health.WarnLogin && recovery.Notify(tile.ProfileId, sampledAt))
+                    Program.ShowNotification("Twitch 網站未登入", tile.Login + " 等使用同一設定檔的頻道請確認網站登入。");
+                if (action == "rebuild" && (viewerUpdateRunning || !ShouldDisplayChannel(tile.Login)))
+                {
+                    recovery.Remove(tile.Login);
+                    action = "queued";
+                }
+                else action = recovery.Schedule(tile.Login, state, action, sampledAt);
                 if (action == "retry" && !tile.NavigationFailed)
                 {
                     var retryTask = tile.View.CoreWebView2.ExecuteScriptAsync(
@@ -1576,13 +1638,14 @@ namespace TwitchPinLauncher
                     GC.KeepAlive(retryTask);
                 }
                 if (action == "reload") ReloadChannel(tile, false);
+                if (action == "rebuild") RebuildViewer(tile);
                 if (SettingsActive() && settingsWebView.CoreWebView2 != null &&
                     settingsWebView.CoreWebView2.Source.Split('#')[0] == SettingsPageOrigin.Url)
                     PostUpdateStatus(new JavaScriptSerializer().Serialize(new {
                         type = "viewer-health", login = tile.Login, profileId = tile.ProfileId,
-                        state, auth, points, action, reloads = tile.Health.Reloads
+                        state, auth, points, action, reloads = tile.Health.Reloads, rebuilds = tile.Health.Rebuilds
                     }));
-                if (!watchTimeEnabled || envelope == null || action == "reload")
+                if (!watchTimeEnabled || envelope == null || action == "reload" || action == "rebuild")
                 {
                     tile.StatisticsPrimed = false;
                     return;
@@ -1696,13 +1759,22 @@ namespace TwitchPinLauncher
         {
             try
             {
-                if (tile == null || tile.View == null || tile.View.IsDisposed || tile.View.CoreWebView2 == null)
+                if (tile == null || tile.RendererLost || tile.View == null || tile.View.IsDisposed || tile.View.CoreWebView2 == null)
                 {
                     return;
                 }
 
                 ApplyTileMuteState(tile);
-                await tile.View.CoreWebView2.ExecuteScriptAsync(BuildTileAudioScript(tile.Volume, tile.Muted));
+                bool silent = tile.Muted || tile.Volume <= 0 || programMuted || programVolume <= 0;
+                if (silent && !tile.AudioStarted) return;
+                if (!silent) tile.AudioStarted = true;
+                if (tile.AudioScript == null || tile.ScriptVolume != tile.Volume || tile.ScriptSilent != silent)
+                {
+                    tile.ScriptVolume = tile.Volume;
+                    tile.ScriptSilent = silent;
+                    tile.AudioScript = BuildTileAudioScript(tile.Volume, silent);
+                }
+                await tile.View.CoreWebView2.ExecuteScriptAsync(tile.AudioScript);
             }
             catch
             {
@@ -1724,6 +1796,7 @@ namespace TwitchPinLauncher
                 + "for(var i=0;i<videos.length;i++){"
                 + "var video=videos[i];"
                 + "try{"
+                + "if(muted && !video.__twitchPinAudio){continue;}"
                 + "video.muted=false;"
                 + "if(!AudioContext){video.volume=muted?0:volume;continue;}"
                 + "if(!window.__twitchPinAudioContext){window.__twitchPinAudioContext=new AudioContext();}"
@@ -1735,7 +1808,7 @@ namespace TwitchPinLauncher
                 + "}"
                 + "if(!tracked.has(video)){var audio=video.__twitchPinAudio;audio.source.connect(audio.gain);audio.gain.connect(context.destination);tracked.add(video);}"
                 + "video.__twitchPinAudio.gain.gain.value=muted?0:volume;"
-                + "if(context.state==='suspended'){context.resume().catch(function(){});}"
+                + "if(!muted && context.state==='suspended'){context.resume().catch(function(){});}"
                 + "}catch(e){}"
                 + "}"
                 + "})();";
@@ -1941,8 +2014,9 @@ namespace TwitchPinLauncher
 
         private void ApplyTileMuteState(ViewerTile tile)
         {
-            if (tile.View.IsDisposed || tile.View.CoreWebView2 == null) return;
-            tile.View.CoreWebView2.IsMuted = programMuted || programVolume <= 0 || tile.Muted || tile.Volume <= 0;
+            if (tile.RendererLost || tile.View.IsDisposed || tile.View.CoreWebView2 == null) return;
+            var silent = programMuted || programVolume <= 0 || tile.Muted || tile.Volume <= 0;
+            if (tile.View.CoreWebView2.IsMuted != silent) tile.View.CoreWebView2.IsMuted = silent;
         }
 
         private static List<ViewerChannel> NormalizeViewerChannels(List<ViewerChannel> channels)
@@ -2142,6 +2216,36 @@ namespace TwitchPinLauncher
             }
         }
 
+        internal sealed class RecoveryGate
+        {
+            private readonly Dictionary<string,string> waiting = new Dictionary<string,string>();
+            private readonly Dictionary<string,DateTime> notifications = new Dictionary<string,DateTime>();
+            private DateTime next;
+
+            public void Remove(string login) { waiting.Remove(login); }
+            public bool Notify(string profile, DateTime now)
+            {
+                DateTime previous;
+                if (notifications.TryGetValue(profile, out previous) && (now - previous).TotalMinutes < 5) return false;
+                notifications[profile] = now;
+                return true;
+            }
+            public string Schedule(string login, string state, string action, DateTime now)
+            {
+                if (state == "offline" || PlaybackHealth.Protected(state))
+                {
+                    Remove(login);
+                    return "";
+                }
+                if (action != "") waiting[login] = action;
+                if (!waiting.TryGetValue(login, out action)) return "";
+                if (now < next) return "queued";
+                next = now.AddSeconds(3);
+                Remove(login);
+                return action;
+            }
+        }
+
         internal sealed class PlaybackHealth
         {
             private DateTime stopped, nextReload, loggedOut, lastSample;
@@ -2149,6 +2253,12 @@ namespace TwitchPinLauncher
             private int failures;
             public bool WarnLogin;
             public int Reloads;
+            public int Rebuilds;
+            public bool RepeatedFailure { get { return failures >= 2; } }
+            public static bool Protected(string state)
+            {
+                return state == "playing" || state == "blocked" || state == "manual" || state == "ended" || state == "ad";
+            }
 
             public void Reloaded(DateTime now, bool manual)
             {
@@ -2177,7 +2287,7 @@ namespace TwitchPinLauncher
                 }
                 var recovered = disconnected || resumed;
                 disconnected = false;
-                if (state == "playing" || state == "blocked")
+                if (Protected(state))
                 {
                     stopped = default(DateTime);
                     retried = false;
@@ -2187,7 +2297,7 @@ namespace TwitchPinLauncher
                 if (recovered) retried = false;
                 if (recovered || stopped == default(DateTime)) stopped = now;
                 var elapsed = (now - stopped).TotalSeconds;
-                if (elapsed >= 60 && now >= nextReload) return "reload";
+                if (elapsed >= (state == "buffering" ? 90 : 60) && now >= nextReload) return "reload";
                 if (!retried && (recovered || elapsed >= (state == "error" ? 5 : 20)))
                 {
                     retried = true;
@@ -2212,7 +2322,12 @@ namespace TwitchPinLauncher
             public bool NavigationFailed;
             public int Navigation;
             public Task<string> PendingSample;
-            public readonly PlaybackHealth Health = new PlaybackHealth();
+            public PlaybackHealth Health = new PlaybackHealth();
+            public bool RendererLost;
+            public string PolicyKey, PolicyScript;
+            public bool AudioStarted, ScriptSilent;
+            public double ScriptVolume;
+            public string AudioScript;
             public string StatisticsAccount;
             public DateTime LastStatisticsAt;
             public double Volume = 0.01;

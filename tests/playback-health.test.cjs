@@ -9,15 +9,33 @@ function setup() {
   const video = { currentTime: 1, duration: Infinity, readyState: 4 };
   const nodes = new Map();
   const navigator = { onLine: true };
-  const document = { cookie: '', querySelector(selector) {
-    if (selector.includes('video')) return video;
+  const handlers = {};
+  const document = { cookie: '', addEventListener(name, fn) {handlers[name]=fn;}, querySelector(selector) {
+    if (selector === 'video' || selector.endsWith(', video')) return video;
     for (const [key, value] of nodes) if (selector.includes(key)) return value;
     return null;
   }};
   const ctx = vm.createContext({navigator, window:{}, document, performance:{now:()=>5000}});
-  return {video, nodes, navigator, read:(enabled=true) =>
+  return {video, nodes, navigator, handlers, read:(enabled=true) =>
     vm.runInContext('({health:' + probe + ',stats:' + (enabled ? stats : 'null') + '})', ctx)};
 }
+test('user pause lasts until play and is distinct from ads, buffering and ended streams', () => {
+  const {video,handlers,nodes,read}=setup();
+  read();
+  handlers.keydown({type:'keydown',isTrusted:true,code:'Space',target:{}});
+  video.paused=true;
+  handlers.pause({target:video});
+  assert.equal(read().health.state,'manual');
+  assert.equal(read().health.state,'manual');
+  handlers.play({target:video});
+  video.paused=false;
+  video.readyState=2;
+  assert.equal(read().health.state,'buffering');
+  nodes.set('video-ad-label',{});
+  assert.equal(read().health.state,'ad');
+  nodes.set('offline-channel',{});
+  assert.equal(read().health.state,'ended');
+});
 test('paused, stalled, offline, gated and advancing playback are distinct', () => {
   const {video,nodes,navigator,read} = setup();
   assert.equal(read().health.state,'waiting');

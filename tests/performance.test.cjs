@@ -40,6 +40,11 @@ test('health display matches the viewer profile and never carries over old balan
     handleHostMessage({data:sample});`);
   assert.equal(run("entry.status.textContent"),"播放中");
   assert.match(run("entry.detail.textContent"),/1,200/);
+  run("handleHostMessage({data:{...sample,state:'error',action:'rebuild',reloads:3,rebuilds:1}})");
+  assert.equal(run("entry.status.textContent"),"重建中");
+  assert.match(run("entry.detail.textContent"),/重載 2 次 · 重建 1 次/);
+  run("handleHostMessage({data:{...sample,state:'paused',action:'queued'}})");
+  assert.equal(run("entry.status.textContent"),"等待修復");
   run("entry.row.children[4].onclick()");
   assert.equal(run("window.sent.type"),"reload-viewer");
   assert.equal(run("window.sent.profileId"),"second");

@@ -1093,16 +1093,20 @@ function syncHealthRows(channels) {
 function updateHealth(message) {
   const entry = healthRows.get(message.login);
   if (!entry || entry.profileId !== message.profileId) return;
-  const labels = {playing:"播放中", waiting:"等待播放", paused:"暫停", error:"播放錯誤", blocked:"請查看直播頁", offline:"網路中斷"};
+  const labels = {playing:"播放中", waiting:"等待播放", paused:"暫停", error:"播放錯誤", blocked:"請查看直播頁", offline:"網路中斷",
+    manual:"手動暫停", ended:"直播結束", ad:"廣告中", buffering:"緩衝中"};
   entry.updated = Date.now();
   entry.signIn.hidden = message.auth === "in";
-  const status = message.action === "reload" ? "重載中" : message.action === "retry" ? "重試中" : labels[message.state] || "等待回報";
+  const actions = {reload:"重載中", retry:"重試中", rebuild:"重建中", queued:"等待修復"};
+  const status = actions[message.action] || labels[message.state] || "等待回報";
   const auth = message.auth === "in" ? "網站已登入" : message.auth === "out" ? "網站未登入" : "登入待確認";
   const points = message.auth === "in" && message.points ? "忠誠點 " + message.points : "餘額未知";
-  const detail = [auth, points, "重載 " + message.reloads + " 次"].join(" · ");
+  const detail = [auth, points, "重載 " + (message.reloads - (message.rebuilds || 0)) + " 次"];
+  if (message.rebuilds) detail.push("重建 " + message.rebuilds + " 次");
   if (entry.status.textContent !== status) entry.status.textContent = status;
   entry.status.className = message.state === "playing" && message.auth === "in" ? "badge badge-online" : "badge health-warning";
-  if (entry.detail.textContent !== detail) entry.detail.textContent = detail;
+  const summary = detail.join(" · ");
+  if (entry.detail.textContent !== summary) entry.detail.textContent = summary;
 }
 
 function postViewerChannels(channels = getVisibleChannels()) {

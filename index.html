@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Twitch 追台工具 v1.5.0 - 設定</title>
+  <title>Twitch 追台工具 v1.5.1 - 設定</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -29,7 +29,7 @@
       <header id="settings-top" class="app-header">
         <div>
           <span class="page-eyebrow">TWITCH 追台工具</span>
-          <h1>設定 <span class="version-badge">v1.5.0</span></h1>
+          <h1>設定 <span class="version-badge">v1.5.1</span></h1>
           <p>管理追蹤清單、觀看方式與程式資料。</p>
         </div>
       </header>
@@ -189,7 +189,7 @@
           <span id="healthCount" class="badge badge-muted">0 台</span>
         </div>
         <div id="healthList"></div>
-        <p class="helper-text">每 5 秒檢查播放。停滯時先重試，持續 60 秒再重載。忠誠點取自聊天室，連續觀看和入帳以 Twitch 為準。登入網站後若未更新，請重載該台。</p>
+        <p class="helper-text">每 5 秒檢查播放。停滯 60 秒或緩衝 90 秒後分批重載，持續失敗會重建該台。忠誠點取自聊天室，連續觀看和入帳以 Twitch 為準。</p>
       </section>
 
       <section class="panel" aria-labelledby="statistics-title">
