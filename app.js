@@ -122,10 +122,23 @@ const state = {
   channelStates: new Map(),
 };
 
+const healthRows = new Map();
 bindEvents();
 boot();
 
 function bindEvents() {
+  window.addEventListener("online", () => refreshChannelInfo({ silent: true, force: true }));
+  window.setInterval(() => {
+    if (document.hidden || state.settingsIdle) return;
+    for (const entry of healthRows.values()) {
+      if (Date.now() - entry.updated > 20000) {
+        entry.status.textContent = "等待回報";
+        entry.status.className = "badge health-warning";
+        entry.detail.textContent = "請檢查直播頁面";
+        entry.signIn.hidden = false;
+      }
+    }
+  }, 5000);
   refs.sevenTvButton?.addEventListener("click", () => postAccountProfileAction("7tv", state.activeProfileId));
   refs.closeBehaviorSelect?.addEventListener("change", () => {
     window.chrome?.webview?.postMessage({ type: "close-behavior", value: refs.closeBehaviorSelect.value });
@@ -622,10 +635,14 @@ async function refreshChannelInfo(options = {}) {
   }
 }
 
+function fetchTimed(url, options) {
+  return fetch(url, { ...options, signal: AbortSignal.timeout(15000) });
+}
+
 async function fetchTwitchChannelInfo(logins) {
   const query = encodeURIComponent(logins.join(","));
   try {
-    const response = await fetch(`/twitch/channel-info?logins=${query}`, {
+    const response = await fetchTimed(`/twitch/channel-info?logins=${query}`, {
       headers: {
         Authorization: `Bearer ${state.twitchToken}`
       },
@@ -668,8 +685,8 @@ async function fetchTwitchChannelInfoDirect(logins) {
   };
 
   const [usersResponse, streamsResponse] = await Promise.all([
-    fetch(usersUrl, { headers, cache: "no-store" }),
-    fetch(streamsUrl, { headers, cache: "no-store" })
+    fetchTimed(usersUrl, { headers, cache: "no-store" }),
+    fetchTimed(streamsUrl, { headers, cache: "no-store" })
   ]);
 
   const users = await usersResponse.json().catch(() => null);
@@ -690,7 +707,7 @@ async function fetchTwitchChannelInfoDirect(logins) {
 }
 
 async function validateTokenDirect() {
-  const response = await fetch("https://id.twitch.tv/oauth2/validate", {
+  const response = await fetchTimed("https://id.twitch.tv/oauth2/validate", {
     headers: {
       Authorization: `Bearer ${state.twitchToken}`
     },
@@ -1033,6 +1050,61 @@ function getVisibleChannels(channels = state.trackedChannels) {
   return state.lowPerformanceMode ? visible.slice(0, state.maxActiveViewers) : visible;
 }
 
+function syncHealthRows(channels) {
+  const list = document.querySelector("#healthList");
+  if (!list) return;
+  const next = new Set(channels.map(channel => channel.login));
+  for (const login of healthRows.keys()) if (!next.has(login)) healthRows.delete(login);
+  const rows = channels.map(channel => {
+    const login = channel.login;
+    const profileId = getChannelProfileId(channel);
+    const old = healthRows.get(login);
+    if (old?.profileId === profileId) return old.row;
+    const row = document.createElement("div");
+    row.className = "health-row";
+    const name = document.createElement("strong");
+    name.textContent = login;
+    const status = document.createElement("span");
+    status.className = "badge badge-muted";
+    status.textContent = "連線中";
+    const detail = document.createElement("small");
+    const signIn = document.createElement("button");
+    signIn.className = "button button-secondary";
+    signIn.textContent = "登入網站";
+    signIn.onclick = () => postAccountProfileAction("login", profileId);
+    const reload = document.createElement("button");
+    reload.className = "button button-secondary";
+    reload.textContent = "重載";
+    reload.onclick = () => {
+      window.chrome.webview.postMessage({type: "reload-viewer", login, profileId});
+      status.textContent = "重載中";
+      status.className = "badge badge-muted";
+    };
+    row.append(name, status, detail, signIn, reload);
+    healthRows.set(login, {row, profileId, status, detail, signIn, updated: Date.now()});
+    return row;
+  });
+  if (list.children.length !== rows.length || rows.some((row, i) => list.children[i] !== row)) {
+    list.replaceChildren(...rows);
+  }
+  document.querySelector("#healthCount").textContent = rows.length + " 台";
+}
+
+function updateHealth(message) {
+  const entry = healthRows.get(message.login);
+  if (!entry || entry.profileId !== message.profileId) return;
+  const labels = {playing:"播放中", waiting:"等待播放", paused:"暫停", error:"播放錯誤", blocked:"請查看直播頁", offline:"網路中斷"};
+  entry.updated = Date.now();
+  entry.signIn.hidden = message.auth === "in";
+  const status = message.action === "reload" ? "重載中" : message.action === "retry" ? "重試中" : labels[message.state] || "等待回報";
+  const auth = message.auth === "in" ? "網站已登入" : message.auth === "out" ? "網站未登入" : "登入待確認";
+  const points = message.auth === "in" && message.points ? "忠誠點 " + message.points : "餘額未知";
+  const detail = [auth, points, "重載 " + message.reloads + " 次"].join(" · ");
+  if (entry.status.textContent !== status) entry.status.textContent = status;
+  entry.status.className = message.state === "playing" && message.auth === "in" ? "badge badge-online" : "badge health-warning";
+  if (entry.detail.textContent !== detail) entry.detail.textContent = detail;
+}
+
 function postViewerChannels(channels = getVisibleChannels()) {
   if (!window.chrome?.webview?.postMessage) {
     return false;
@@ -1048,6 +1120,7 @@ function postViewerChannels(channels = getVisibleChannels()) {
       }))
       .filter((channel) => channel.login),
   });
+  if (!state.settingsIdle) syncHealthRows(channels);
   return true;
 }
 
@@ -1137,6 +1210,7 @@ function postLiveNotification(channel) {
 
 function handleHostMessage(event) {
   const message = typeof event.data === "string" ? safeParseJson(event.data) : (event.data || {});
+  if (message.type === "viewer-health") return updateHealth(message);
   if (message.type === "close-behavior") {
     if (refs.closeBehaviorSelect) refs.closeBehaviorSelect.value = ["ask", "tray", "exit"].includes(message.value) ? message.value : "ask";
     return;

@@ -30,6 +30,28 @@ function setup() {
   return (code) => vm.runInContext(code, context);
 }
 
+test('health display matches the viewer profile and never carries over old balances', () => {
+  const run = setup();
+  run(`state.accountProfiles.push({id:'second',name:'Extra'});
+    window.chrome = {webview:{postMessage: m => window.sent = m}};
+    postViewerChannels([{login:'demo',profile_id:'second'}]);
+    const entry = healthRows.get('demo');
+    const sample = {type:'viewer-health',login:'demo',profileId:'second',state:'playing',auth:'in',points:'1,200',reloads:0};
+    handleHostMessage({data:sample});`);
+  assert.equal(run("entry.status.textContent"),"播放中");
+  assert.match(run("entry.detail.textContent"),/1,200/);
+  run("entry.row.children[4].onclick()");
+  assert.equal(run("window.sent.type"),"reload-viewer");
+  assert.equal(run("window.sent.profileId"),"second");
+  run("handleHostMessage({data:{...sample,auth:'out'}})");
+  assert.doesNotMatch(run("entry.detail.textContent"),/1,200/);
+  assert.equal(run("entry.signIn.hidden"),false);
+  run("postViewerChannels([{login:'demo'}]);handleHostMessage({data:sample})");
+  assert.equal(run("healthRows.get('demo').status.textContent"),"連線中");
+  run("postViewerChannels([])");
+  assert.equal(run("healthRows.size"),0);
+});
+
 test('7TV action preserves a legacy account profile', () => {
   const run = setup();
   run(`state.accountProfiles.push({id:'second',name:'Second account'});

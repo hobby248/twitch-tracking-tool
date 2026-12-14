@@ -87,6 +87,7 @@ $arguments = @(
   "/resource:$(Join-Path $root 'app.js'),wwwroot.app.js",
   "/resource:$(Join-Path $root 'viewer-memory.js'),viewer-memory.js",
   "/resource:$(Join-Path $root 'statistics-probe.js'),statistics-probe.js",
+  "/resource:$(Join-Path $root 'playback-health.js'),playback-health.js",
   $productInfo,
   (Join-Path $root "src\TwitchPinLauncher\BundledExtensions.cs"),
   (Join-Path $root "src\TwitchPinLauncher\WatchStatistics.cs"),

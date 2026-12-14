@@ -55,6 +55,13 @@ button, a, input, select, textarea, summary { -webkit-tap-highlight-color: trans
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; max-width: 1100px; margin: auto; }
 .panel { min-width: 0; padding: 22px; background: var(--surface); border: 1px solid #30303a; border-radius: var(--radius); box-shadow: var(--shadow); }
 .panel-wide { grid-column: 1 / -1; }
+#healthList:empty::before { content: "目前沒有播放中的頻道"; display: block; padding-top: 14px; color: var(--muted); font-size: 13px; }
+.health-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid #30303a; font-size: 13px; }
+.health-row strong { flex: 1 1 125px; overflow-wrap: anywhere; }
+.health-row small { flex: 2 1 180px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.health-row .button { min-height: 32px; padding: 6px 12px; }
+.health-row .button[hidden] { display: none; }
+.health-warning { color: #ffd69a; border-color: #654b29; background: #382c1f; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .panel h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: .02em; scroll-margin-top: 24px; }
 .panel h2::before { content: ""; display: inline-block; width: 3px; height: 13px; margin-right: 10px; border-radius: 2px; background: var(--accent); vertical-align: -1px; }
