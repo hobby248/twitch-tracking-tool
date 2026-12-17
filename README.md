@@ -2,7 +2,7 @@
 
 Windows 多台直播追蹤工具，支援自由排版、觀看時間統計、開台通知及系統匣背景播放。
 
-### v1.5.1 本機測試版
+### v1.5.1
 
 在「掛台狀態」確認每台的播放、網站登入與忠誠點餘額。查詢開台用的授權和 Twitch 網站登入各自獨立。若網站未登入，按該台的「登入網站」，完成後按「重載」。餘額只顯示聊天室可讀到的數字，不寫入歷史。連續觀看、點數入帳及額外寶箱請在 Twitch 確認。
 
@@ -12,7 +12,7 @@ Windows 多台直播追蹤工具，支援自由排版、觀看時間統計、開
 
 [下載最新版](https://github.com/hobby248/twitch-tracking-tool/releases/latest)
 
-目前版本：v1.4.4。請下載 `Twitch-Tracking-Tool-v1.4.4-Windows-x64.zip`，完整解壓後執行 `Twitch 追台工具.exe`，保留同目錄的其他檔案與資料夾。
+目前版本：v1.5.1。請下載 `Twitch-Tracking-Tool-v1.5.1-Windows-x64.zip`，完整解壓後執行 `Twitch 追台工具.exe`，保留同目錄的其他檔案與資料夾。
 
 需使用 Windows 10／11（64 位元），並安裝 Microsoft Edge WebView2 Runtime。
 
@@ -40,10 +40,10 @@ Windows 多台直播追蹤工具，支援自由排版、觀看時間統計、開
 
 ## Code signing policy
 
-目前 v1.4.4 尚未由 SignPath Foundation 簽署。[簽署計畫](CODE_SIGNING.md) · [隱私政策與移除方式](PRIVACY.md)
+目前 v1.5.1 尚未由 SignPath Foundation 簽署。[簽署計畫](CODE_SIGNING.md) · [隱私政策與移除方式](PRIVACY.md)
 
 ## 從原始碼建置簽署候選版
 
 在全新的 Windows x64 工作目錄，使用 PowerShell 7 與 .NET Framework 4.x 編譯器執行 `pwsh -File ./signpath/build.ps1`。腳本會下載並驗證 WebView2 SDK，將兩個未簽署的執行檔放在 `dist/signpath/unsigned`。
 
-已發布的 v1.4.4 包含 7TV。公開建置的候選版不內嵌 7TV，會沿用已有的擴充功能。全新安裝候選版時需另行安裝 7TV。
+已發布的 v1.5.1 包含 7TV。公開建置的候選版不內嵌 7TV，會沿用已有的擴充功能。全新安裝候選版時需另行安裝 7TV。
